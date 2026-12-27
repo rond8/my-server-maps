@@ -44,6 +44,8 @@ label.check{flex-direction:row;align-items:center;gap:8px;color:var(--text)}
 .bar input[type=number]{width:68px}
 #wrap{flex:1;position:relative;min-height:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;display:block}
+canvas#mView{position:static;width:100%;height:auto;aspect-ratio:13/10;background:#0b1012;border:1px solid var(--line);border-radius:8px;cursor:grab}
+#tab-mobs .row button{padding:6px 4px}
 #hud{position:absolute;left:10px;bottom:10px;background:#000a;border-radius:6px;padding:4px 9px;pointer-events:none;font-variant-numeric:tabular-nums}
 .tabs{display:flex;gap:4px;margin-bottom:12px}
 .tabs button{flex:1}
@@ -214,6 +216,35 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     </div>
     <label>Shoots from (blocks, 0 = melee only)<input type="number" id="mRange" value="0" min="0" max="40"></label>
     <label class="check"><input type="checkbox" id="mHostile" checked>Hostile</label>
+
+    <h2>Shape (needs app update)</h2>
+    <label>Start from<select id="mPreset">
+      <option value="">Choose a starting shape…</option>
+      <option value="simple">Simple block (uses the color above)</option>
+      <option value="soldier">Soldier</option>
+      <option value="spider">Spider</option>
+      <option value="slime">Slime</option>
+      <option value="golem">Golem</option>
+    </select></label>
+    <canvas id="mView" width="520" height="400" aria-label="Mob preview. Drag to turn it, tap a part to select it."></canvas>
+    <p class="note">Drag to turn. Tap a part to select it. The eyes side is the front.</p>
+    <div class="row">
+      <button id="pAdd">+ Part</button><button id="pCopy">Copy</button><button id="pMirror">Mirror</button><button id="pDel">Delete</button>
+    </div>
+    <div id="pFields" hidden>
+      <div class="row">
+        <label>Width<input type="number" id="pw" min="0.05" max="2" step="0.05"></label>
+        <label>Height<input type="number" id="ph" min="0.05" max="3" step="0.05"></label>
+        <label>Depth<input type="number" id="pd" min="0.05" max="2" step="0.05"></label>
+      </div>
+      <div class="row">
+        <label>Left/right<input type="number" id="px" min="-1.5" max="1.5" step="0.05"></label>
+        <label>Up<input type="number" id="py" min="0" max="4" step="0.05"></label>
+        <label>Front/back<input type="number" id="pz" min="-1.5" max="1.5" step="0.05"></label>
+      </div>
+      <label>Part color<input type="color" id="pc"></label>
+    </div>
+    <p class="note" id="pCount"></p>
     <button id="addMob" class="primary">Save mob</button>
     <p class="note">Save a mob, pick it in the left list, then click the map to place it (up to 40). Erase removes it. "Max mobs" under Rules is only for the game's own mobs. Needs the updated app.</p>
     <div id="mobList"></div>
@@ -344,7 +375,7 @@ function load(data, fallbackSlug){
     .map(b => ({id:blockId(b.id), name:String(b.name || b.id), color:hex(b.color,"#999999"), solid:b.solid !== false, emissive:!!b.emissive}));
   n.mobs = (Array.isArray(c.mobs) ? c.mobs : []).filter(m => m && slugify(m.id || m.name))
     .map(m => ({id:slugify(m.id || m.name), name:String(m.name || m.id), color:hex(m.color,"#999999"),
-      health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), range:num(m.range,0), hostile:!!m.hostile}));
+      health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), range:num(m.range,0), hostile:!!m.hostile, parts:cleanParts(m.parts)}));
   n.mobSpawns = (Array.isArray(c.mobSpawns) ? c.mobSpawns : [])
     .filter(p => p && n.mobs.some(m => m.id === p.mob) && [p.x,p.y,p.z].every(Number.isFinite))
     .slice(0, MAX_SPAWNS).map(p => ({mob:p.mob, x:p.x, y:p.y, z:p.z}));
@@ -578,6 +609,7 @@ function renderLists(){
     el("button",{textContent:"Edit", onclick:() => {
       $("#mName").value=m.name; $("#mColor").value=m.color; $("#mHealth").value=m.health; $("#mSpeed").value=m.speed;
       $("#mDamage").value=m.damage; $("#mSize").value=m.size; $("#mHostile").checked=m.hostile; $("#mRange").value=m.range||0;
+      setParts(m.parts);
     }}),
     el("button",{textContent:"Delete", onclick:() => { S.mobs = S.mobs.filter(x => x !== m); S.mobSpawns = S.mobSpawns.filter(p => p.mob !== m.id); renderLists(); draw(); save(); }}))));
   renderCounts();
@@ -599,9 +631,128 @@ $("#addMob").onclick = () => {
   upsert(S.mobs, {id, name, color:$("#mColor").value,
     health:Math.max(1,num($("#mHealth").value,20)), speed:Math.max(0,num($("#mSpeed").value,2)),
     damage:Math.max(0,num($("#mDamage").value,0)), size:Math.max(.1,num($("#mSize").value,1)),
-    hostile:$("#mHostile").checked, range:Math.max(0,Math.min(40,num($("#mRange").value,0)))});
+    hostile:$("#mHostile").checked, parts:cleanParts(parts), range:Math.max(0,Math.min(40,num($("#mRange").value,0)))});
   mobBrush = id; setTool("mob"); renderLists(); save(); toast(`Mob "${name}" saved. Click the map to place it.`);
 };
+
+/* ---------- mob designer ---------- */
+const MAX_PARTS = 32;
+const PART_KEYS = {w:[.05,2,.4], h:[.05,3,.4], d:[.05,2,.4], x:[-1.5,1.5,0], y:[0,4,.2], z:[-1.5,1.5,0]};
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function cleanParts(list){
+  return (Array.isArray(list) ? list : []).filter(Boolean).slice(0, MAX_PARTS).map(p => {
+    const out = {color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#6fbf73"};
+    for (const [k,[lo,hi,def]] of Object.entries(PART_KEYS))
+      out[k] = Math.round(clamp(Number.isFinite(Number(p[k])) ? Number(p[k]) : def, lo, hi) * 100) / 100;
+    return out;
+  });
+}
+// part = [width, height, depth, color, x, y, z]; the eyes face +z
+const P = (w,h,d,color,x,y,z) => ({w,h,d,color,x,y,z});
+const PAIR = (w,h,d,c,x,y,z) => [P(w,h,d,c,-x,y,z), P(w,h,d,c,x,y,z)];
+const PRESETS = {
+  simple: [],
+  soldier: [...PAIR(.22,.6,.25,"#3f4a32",.15,.3,0), P(.6,.6,.35,"#6b7a45",0,.9,0), ...PAIR(.16,.55,.2,"#5a6a3a",.4,.9,.05),
+    P(.42,.4,.4,"#d9a878",0,1.4,0), P(.5,.18,.48,"#47542f",0,1.66,0), ...PAIR(.08,.07,.04,"#111111",.1,1.42,.21), P(.1,.1,.65,"#2d3136",.3,.85,.3)],
+  spider: [P(.7,.35,.7,"#3a2a4a",0,.45,-.1), P(.45,.35,.35,"#4a3560",0,.5,.4), ...PAIR(.1,.09,.04,"#ff4d4d",.11,.55,.59),
+    ...[-.35,-.1,.15,.4].flatMap(z => PAIR(.4,.1,.1,"#241a30",.55,.4,z)), ...[-.35,-.1,.15,.4].flatMap(z => PAIR(.1,.4,.1,"#241a30",.75,.2,z))],
+  slime: [P(1,.6,1,"#4fc36b",0,.3,0), P(.7,.3,.7,"#6fdc88",0,.75,0), ...PAIR(.14,.18,.05,"#10301a",.2,.42,.51), P(.3,.07,.05,"#10301a",0,.2,.51)],
+  golem: [...PAIR(.35,.6,.4,"#6d6a8a",.25,.3,0), P(1,.8,.6,"#817ea0",0,1,0), ...PAIR(.3,1,.35,"#6d6a8a",.68,.9,0),
+    P(.5,.45,.45,"#9794b3",0,1.65,.05), ...PAIR(.1,.08,.04,"#ffd23f",.12,1.7,.29), P(.25,.25,.05,"#ffd23f",0,1.05,.31)],
+};
+let parts = [], partSel = -1, mobTurn = -.6, mobFaces = [];
+const mobView = $("#mView"), mobCtx = mobView.getContext("2d");
+
+// What the preview shows: the built parts, or the plain block the game draws without them.
+function shownParts(){
+  if (parts.length) return parts;
+  const c = $("#mColor").value;
+  return [P(.8,1.1,.8,c,0,.55,0), ...PAIR(.12,.12,.05,"#111111",.176,.825,.42)];
+}
+function drawMob(){
+  const list = shownParts(), tilt = .45, ct = Math.cos(mobTurn), st = Math.sin(mobTurn);
+  const tall = Math.max(1.4, ...list.map(p => p.y + p.h/2));
+  const reach = Math.max(.6, ...list.map(p => Math.hypot(Math.abs(p.x) + p.w/2, Math.abs(p.z) + p.d/2)));
+  const scale = Math.min(mobView.height*.9/(tall*Math.cos(tilt) + 2*reach*Math.sin(tilt)), mobView.width*.46/reach);
+  const floor = mobView.height*.95 - reach*Math.sin(tilt)*scale;
+  const project = (x,y,z) => {
+    const rx = x*ct + z*st, rz = z*ct - x*st;
+    return {x:mobView.width/2 + rx*scale, y:floor - (y*Math.cos(tilt) - rz*Math.sin(tilt))*scale, depth: rz*Math.cos(tilt) + y*Math.sin(tilt)};
+  };
+  mobFaces = [];
+  list.forEach((p,i) => {
+    const v = (sx,sy,sz) => project(p.x + sx*p.w/2, p.y + sy*p.h/2, p.z + sz*p.d/2);
+    const box = project(p.x,p.y,p.z).depth;
+    const sides = [ // corners, facing, shade
+      [[[-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1]], true, 1],
+      [[[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]], ct > 0, .82],
+      [[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1]], ct < 0, .7],
+      [[[1,-1,-1],[1,-1,1],[1,1,1],[1,1,-1]], -st > 0, .62],
+      [[[-1,-1,-1],[-1,-1,1],[-1,1,1],[-1,1,-1]], st > 0, .62],
+    ];
+    for (const [corners, seen, shade] of sides) if (seen) mobFaces.push({i, box, shade, color:p.color, pts:corners.map(c => v(...c))});
+  });
+  mobFaces.sort((a,b) => a.box - b.box); // far parts first
+  mobCtx.clearRect(0,0,mobView.width,mobView.height);
+  for (const f of mobFaces){
+    const n = parseInt(f.color.slice(1),16), c = s => Math.round(((n>>s)&255)*f.shade);
+    mobCtx.beginPath(); f.pts.forEach((q,k) => mobCtx[k ? "lineTo" : "moveTo"](q.x,q.y)); mobCtx.closePath();
+    mobCtx.fillStyle = `rgb(${c(16)},${c(8)},${c(0)})`; mobCtx.fill();
+    const on = parts.length && f.i === partSel;
+    mobCtx.strokeStyle = on ? "#ffffff" : "#0006"; mobCtx.lineWidth = on ? 3 : 1; mobCtx.stroke();
+  }
+}
+function syncParts(){
+  const p = parts[partSel];
+  $("#pFields").hidden = !p;
+  if (p){ for (const k in PART_KEYS) $("#p"+k).value = p[k]; $("#pc").value = p.color; }
+  $("#pCopy").disabled = $("#pMirror").disabled = !p || parts.length >= MAX_PARTS;
+  $("#pDel").disabled = !p;
+  $("#pAdd").disabled = parts.length >= MAX_PARTS;
+  $("#pCount").textContent = parts.length ? `${parts.length} of ${MAX_PARTS} parts. Press Save mob to keep changes.` : "Plain block. Tap + Part or choose a starting shape to design it.";
+  drawMob();
+}
+function setParts(list){ parts = cleanParts(list); partSel = parts.length ? 0 : -1; syncParts(); }
+function addPart(p){ parts.push(...cleanParts([p])); partSel = parts.length - 1; syncParts(); }
+$("#pAdd").onclick = () => addPart(P(.4,.4,.4,$("#mColor").value,0, parts.length ? Math.max(...parts.map(p => p.y + p.h/2)) + .2 : .2, 0));
+$("#pCopy").onclick = () => { const p = parts[partSel]; addPart({...p, y:p.y + .2}); };
+$("#pMirror").onclick = () => { const p = parts[partSel]; addPart({...p, x:-p.x}); };
+$("#pDel").onclick = () => { parts.splice(partSel,1); partSel = Math.min(partSel, parts.length - 1); syncParts(); };
+for (const k of [...Object.keys(PART_KEYS), "c"]) $("#p"+k).addEventListener("input", e => {
+  const p = parts[partSel];
+  if (!p || e.target.value === "") return;
+  if (k === "c") p.color = e.target.value;
+  else p[k] = clamp(num(e.target.value, p[k]), PART_KEYS[k][0], PART_KEYS[k][1]);
+  drawMob();
+});
+$("#mColor").addEventListener("input", drawMob);
+$("#mPreset").onchange = e => {
+  const key = e.target.value; e.target.value = "";
+  if (!key || (parts.length && !confirm("Replace the parts you have now?"))) return;
+  setParts(PRESETS[key]);
+};
+let mobDrag = null;
+mobView.onpointerdown = e => { mobDrag = {x:e.clientX, from:mobTurn, moved:false}; mobView.setPointerCapture(e.pointerId); };
+mobView.onpointermove = e => {
+  if (!mobDrag) return;
+  if (Math.abs(e.clientX - mobDrag.x) > 4) mobDrag.moved = true;
+  if (mobDrag.moved){ mobTurn = mobDrag.from + (e.clientX - mobDrag.x) * .012; drawMob(); }
+};
+mobView.onpointerup = e => {
+  if (mobDrag && !mobDrag.moved && parts.length){
+    const r = mobView.getBoundingClientRect(), x = (e.clientX - r.left) * mobView.width / r.width, y = (e.clientY - r.top) * mobView.height / r.height;
+    for (let n = mobFaces.length - 1; n >= 0; n--){
+      const pts = mobFaces[n].pts;
+      let inside = false;
+      for (let a = 0, b = pts.length - 1; a < pts.length; b = a++)
+        if ((pts[a].y > y) !== (pts[b].y > y) && x < (pts[b].x - pts[a].x) * (y - pts[a].y) / (pts[b].y - pts[a].y) + pts[a].x) inside = !inside;
+      if (inside){ partSel = mobFaces[n].i; syncParts(); break; }
+    }
+  }
+  mobDrag = null;
+};
+mobView.onpointercancel = () => mobDrag = null;
+syncParts();
 
 /* ---------- settings form ---------- */
 const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase","gunRifle","gunShotgun","gunMarksman","respawnMobs"];
@@ -630,7 +781,7 @@ BOOL.forEach(k => $("#"+k).addEventListener("change", e => { S[k] = e.target.che
 for (const a of ["x","y","z"]) $("#s"+a).addEventListener("change", e => { S.spawn[a] = num(e.target.value, S.spawn[a]); e.target.value = S.spawn[a]; draw(); save(); });
 
 /* ---------- mobs and thumbnail ---------- */
-$("#newMob").onclick = () => { $('[data-tab="mobs"]').click(); $("#mName").value = ""; $("#mName").focus(); };
+$("#newMob").onclick = () => { $('[data-tab="mobs"]').click(); $("#mName").value = ""; setParts([]); $("#mName").focus(); };
 function showThumb(){
   const img = $("#thumb");
   img.hidden = !S.thumbnail; $("#thumbRemove").disabled = S.thumbnail === null;
