@@ -105,7 +105,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     <span class="grow"></span>
     <button id="down" title="[">▼</button>
     <span>Layer Y</span>
-    <input type="number" id="layer" step="1" aria-label="Layer Y">
+    <input type="number" id="layer" step="1" min="0" max="23" aria-label="Layer Y">
     <button id="up" title="]">▲</button>
     <button id="undo" title="Ctrl+Z">Undo</button>
     <button id="redo" title="Ctrl+Y">Redo</button>
@@ -139,7 +139,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     </div>
     <div class="row">
       <label>Kill Y<input type="number" id="killY" step="1"></label>
-      <label>Max mobs<input type="number" id="maxMobs" step="1" min="0" max="200"></label>
+      <label>Max mobs<input type="number" id="maxMobs" step="1" min="0" max="60"></label>
     </div>
     <h2>Spawn point</h2>
     <div class="row">
@@ -159,7 +159,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     <label class="check"><input type="checkbox" id="bSolid" checked>Solid</label>
     <label class="check"><input type="checkbox" id="bGlow">Emits light</label>
     <button id="addBlock" class="primary">Save block</button>
-    <p class="note">The same name updates the block. Your game has to read <code>config.blocks</code> to show custom blocks.</p>
+    <p class="note">Your game does not read custom blocks yet: they show as empty space until the app is updated.</p>
     <div id="blockList"></div>
   </div>
 
@@ -177,7 +177,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     </div>
     <label class="check"><input type="checkbox" id="mHostile" checked>Hostile</label>
     <button id="addMob" class="primary">Save mob</button>
-    <p class="note">Set "Max mobs" above 0 under Rules so mobs can appear.</p>
+    <p class="note">Your game does not read custom mobs yet. "Max mobs" under Rules limits the game's own mobs.</p>
     <div id="mobList"></div>
   </div>
 
@@ -203,7 +203,8 @@ const firebaseConfig = {
 };
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
 const SITE = "https://games.rdosio.shop";
-const MAX_INLINE = 5000, MAX_BLOCKS = 100000, DRAFT = "sgs-draft-v1";
+const MAX_INLINE = 5000, MAX_BLOCKS = 100000, DRAFT = "sgs-draft-v2", OLD_DRAFT = "sgs-draft-v1",
+  HEIGHT = 24 /* the game world is y 0..23 (H in game.js) */;
 const BASE = [
   {id:"moss", name:"Moss", color:"#5a9e4b", solid:true, emissive:false},
   {id:"timber", name:"Timber", color:"#a9743f", solid:true, emissive:false},
@@ -215,9 +216,9 @@ const $$ = s => [...document.querySelectorAll(s)];
 
 /* ---------- state ---------- */
 const blank = () => ({
-  title:"New Game", slug:"new-game", genre:"obby", inline:false,
+  title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, gravity:32, jump:9, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, gravity:22, jump:9, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[]
 });
 let S = blank();
@@ -255,15 +256,14 @@ function mapJson(){
   };
 }
 function firestoreDoc(){
-  const d = {
-    title:S.title.trim(), slug:S.slug, genre:S.genre.trim(), isPublished:true,
-    config:{
-      mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor, allowBuilding:S.allowBuilding,
-      maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump, killY:S.killY,
-      spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m}))
-    }
+  const d = {title:S.title.trim(), slug:S.slug, genre:S.genre.trim(), isPublished:true};
+  // The game uses `config` when present and only fetches editsUrl when there is none.
+  if (S.inline) d.config = {
+    mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor, allowBuilding:S.allowBuilding,
+    maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump, killY:S.killY,
+    spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})),
+    edits:edits()
   };
-  if (S.inline) d.edits = edits();
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
   return d;
 }
@@ -271,10 +271,11 @@ function firestoreDoc(){
 function load(data, fallbackSlug){
   if (!data || typeof data !== "object") throw new Error("Not a map file.");
   const c = data.config || data, n = blank();
+  const source = Array.isArray(c.edits) ? c.edits : data.edits;
+  if (data.editsUrl && !data.config && !Array.isArray(source)) throw new Error("That export only links to a map. Import the map JSON instead.");
   n.title = String(data.title || fallbackSlug || n.title);
   n.slug = slugify(data.slug || fallbackSlug || n.title);
   n.genre = String(data.genre || (c.mode === "parkour" ? "obby" : c.mode || "adventure"));
-  n.inline = !!data.config && Array.isArray(data.edits);
   for (const k of ["voidWorld","allowBuilding"]) if (k in c) n[k] = !!c[k];
   for (const k of ["maxMobs","gravity","jump","killY"]) n[k] = num(c[k], n[k]);
   n.mode = String(c.mode || n.mode);
@@ -287,11 +288,13 @@ function load(data, fallbackSlug){
   n.mobs = (Array.isArray(c.mobs) ? c.mobs : []).filter(m => m && slugify(m.id || m.name))
     .map(m => ({id:slugify(m.id || m.name), name:String(m.name || m.id), color:hex(m.color,"#999999"),
       health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), hostile:!!m.hostile}));
-  const list = Array.isArray(data.edits) ? data.edits : [];
+  const list = Array.isArray(source) ? source : [];
+  let outside = 0;
   if (list.length > MAX_BLOCKS) throw new Error("Map is too large for this editor.");
   const next = new Map();
   for (const e of list){
     if (!e || ![e.x,e.y,e.z].every(Number.isInteger)) continue;
+    if (e.y < 0 || e.y >= HEIGHT) { outside++; continue; }
     const id = slugify(e.b);
     if (!id) continue;
     if (![...BASE, ...n.blocks].some(b => b.id === id)) n.blocks.push({id, name:id, color:"#c06bd6", solid:true, emissive:false});
@@ -299,15 +302,16 @@ function load(data, fallbackSlug){
   }
   S = n; cells = next; undoStack = []; redoStack = []; brush = "moss";
   const ys = [...cells.keys()].map(k => +k.split(",")[1]);
-  layer = ys.length ? Math.min(...ys) : Math.floor(S.spawn.y) - 2;
+  layer = Math.max(0, Math.min(HEIGHT-1, ys.length ? Math.min(...ys) : Math.floor(S.spawn.y) - 2));
   syncForm(); renderLists(); fit(); save();
+  if (outside) toast(`${outside} blocks outside Y 0–${HEIGHT-1} were left out. The game cannot show them.`,"warn");
 }
 
 let saveTimer;
 function save(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(DRAFT, JSON.stringify({...firestoreDoc(), slug:S.slug, edits:edits(), _inline:S.inline, _layer:layer})); } catch {}
+    try { localStorage.setItem(DRAFT, JSON.stringify({...mapJson(), slug:S.slug, genre:S.genre, _inline:S.inline, _layer:layer})); } catch {}
   }, 300);
 }
 
@@ -354,7 +358,7 @@ function paintCanvas(){
   const [sx,sz] = toScreen(S.spawn.x, S.spawn.z);
   g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 2;
   g.globalAlpha = Math.abs(S.spawn.y - layer) <= 2 ? 1 : .4;
-  g.beginPath(); g.arc(sx+s/2, sz+s/2, s*.28, 0, 7); g.fill(); g.stroke();
+  g.beginPath(); g.arc(sx, sz, s*.28, 0, 7); g.fill(); g.stroke();
   g.globalAlpha = 1;
   if (drag?.kind === "rect"){
     const [ax,ay] = toScreen(Math.min(drag.a.x,drag.b.x), Math.min(drag.a.z,drag.b.z));
@@ -405,7 +409,7 @@ cv.addEventListener("pointerdown", e => {
   cv.setPointerCapture(e.pointerId);
   const c = toCell(e);
   const kind = (e.button !== 0 || tool === "pan") ? "pan" : tool;
-  if (kind === "spawn"){ S.spawn = {x:c.x, y:layer+2, z:c.z}; syncForm(); draw(); save(); return; }
+  if (kind === "spawn"){ S.spawn = {x:c.x+.5, y:layer+1, z:c.z+.5}; syncForm(); draw(); save(); return; }
   drag = {kind, a:c, b:c, px:e.clientX, pz:e.clientY, id:e.pointerId};
   if (kind === "paint" || kind === "erase"){ stroke = new Map(); apply(c, kind); }
   draw();
@@ -444,7 +448,7 @@ new ResizeObserver(draw).observe($("#wrap"));
 
 function setLayer(v){
   if (drag) return;
-  layer = Math.trunc(num(v, layer)); $("#layer").value = layer; draw(); save();
+  layer = Math.max(0, Math.min(HEIGHT-1, Math.trunc(num(v, layer)))); $("#layer").value = layer; draw(); save();
 }
 function setTool(t){ tool = t; $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); }
 
@@ -520,13 +524,16 @@ function syncForm(){
 }
 function storeNote(){
   $("#storeNote").textContent = S.inline
-    ? `Publishing saves the blocks in the document. No JSON file needed. Limit ${MAX_INLINE} blocks.`
-    : `The game loads ${SITE}/maps/${S.slug || "<slug>"}.json. After editing blocks, export the map JSON and upload it to maps/ before publishing.`;
+    ? `Publishing sends settings and blocks together. No JSON file needed. Limit ${MAX_INLINE} blocks.`
+    : `Publishing sends only a link. The game reads settings and blocks from ${SITE}/maps/${S.slug || "<slug>"}.json, so export the map JSON and upload it to maps/ first.`;
 }
 TEXT.forEach(k => $("#"+k).addEventListener("input", e => { S[k] = e.target.value; storeNote(); save(); }));
 $("#slug").addEventListener("change", e => { S.slug = e.target.value = slugify(e.target.value); storeNote(); save(); });
 NUM.forEach(k => $("#"+k).addEventListener("change", e => {
-  S[k] = num(e.target.value, S[k]); if (k === "maxMobs") S[k] = Math.max(0, Math.min(200, Math.trunc(S[k])));
+  S[k] = num(e.target.value, S[k]);
+  const range = {gravity:[1,80], jump:[1,40], maxMobs:[0,60]}[k];
+  if (range) S[k] = Math.max(range[0], Math.min(range[1], S[k]));
+  if (k === "maxMobs") S[k] = Math.trunc(S[k]);
   e.target.value = S[k]; save();
 }));
 BOOL.forEach(k => $("#"+k).addEventListener("change", e => { S[k] = e.target.checked; storeNote(); save(); }));
@@ -599,6 +606,16 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
+    // used by the game: player profiles and leaderboards
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /scores/{scoreId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && scoreId == request.auth.uid + '_' + request.resource.data.gameId;
+    }
   }
 }`;
 }
@@ -611,10 +628,11 @@ $("#copyRules").onclick = async () => {
 /* ---------- start the editor (works even if Firebase can't load) ---------- */
 setTool("paint");
 try {
-  const d = JSON.parse(localStorage.getItem(DRAFT));
+  const saved = localStorage.getItem(DRAFT);
+  const d = JSON.parse(saved || localStorage.getItem(OLD_DRAFT));
   if (!d) throw 0;
   load(d, d.slug);
-  S.inline = !!d._inline; layer = num(d._layer, layer); syncForm(); draw();
+  if (saved) S.inline = !!d._inline; layer = num(d._layer, layer); syncForm(); draw();
 } catch {
   load({}, "new-game");
   fetch("maps/glow-tower.json").then(r => r.ok ? r.json() : null)
@@ -640,8 +658,12 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  try { same = norm((await res.json()).edits) === norm(edits()); } catch {}
-  return same || confirm(`The hosted ${S.slug}.json has different blocks from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
+  const keys = ["mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  try {
+    const hosted = await res.json(), local = mapJson();
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? (k === "gravity" ? 22 : null)) === JSON.stringify(local[k]));
+  } catch {}
+  return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
 
 try {
@@ -669,6 +691,8 @@ try {
     S.slug = $("#slug").value = slugify(S.slug);
     if (!S.slug) return toast("Enter a slug, such as glow-tower.","err");
     if (!S.title.trim()) return toast("Enter a title.","err");
+    const custom = [...cells.values()].filter(id => !BASE.some(b => b.id === id)).length;
+    if (custom && !confirm(`${custom} custom blocks will show as empty space in the game. Publish anyway?`)) return;
     const payload = firestoreDoc();
     if (S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
       return toast("Too large to store in Firestore. Turn off the toggle and upload the JSON file instead.","err");
@@ -678,7 +702,7 @@ try {
     try {
       if (!S.inline && !(await checkHostedFile(payload))) return;
       // merge:true keeps old fields, so remove the storage field not in use
-      const data = {...payload, [S.inline ? "editsUrl" : "edits"]: F.deleteField()};
+      const data = {...payload, edits:F.deleteField(), [S.inline ? "editsUrl" : "config"]: F.deleteField()};
       slow = setTimeout(() => toast("Still waiting for Firestore. Check your connection.","warn"), 12000);
       await F.setDoc(F.doc(db, "serverGames", payload.slug), data, {merge:true});
       toast(`Published to serverGames/${payload.slug}!`);
