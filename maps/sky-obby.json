@@ -7,6 +7,7 @@
   "killY": 5,
   "allowBuilding": false,
   "maxMobs": 0,
+  "gravity": 32,
   "jump": 11.5,
   "edits": [
     { "x": -1, "y": 20, "z": -1, "b": "moss" },

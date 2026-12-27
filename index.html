@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Game Studio</title>
+<style>
+:root{--bg:#10171a;--panel:#172125;--panel2:#1f2c31;--line:#2c3d43;--text:#e6f0ec;--dim:#8da59f;--accent:#7ee0a1;--warn:#ffc861;--bad:#ff7b72}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:13px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;min-width:0}
+button{cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--accent);border-color:var(--accent);color:#08120c;font-weight:600}
+button.primary{background:var(--accent);color:#08120c;border-color:var(--accent);font-weight:700}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=color]{padding:2px;height:32px;width:100%}
+input[type=checkbox]{width:auto;accent-color:var(--accent)}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0 8px 0 0;letter-spacing:.02em}
+header h1 span{color:var(--accent)}
+.grow{flex:1}
+#who{color:var(--dim);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main{flex:1;display:grid;grid-template-columns:200px minmax(0,1fr) 300px;min-height:0}
+aside{background:var(--panel);overflow:auto;padding:12px;border-right:1px solid var(--line)}
+aside.right{border-right:0;border-left:1px solid var(--line)}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin:14px 0 7px}
+h2:first-child{margin-top:0}
+.stack{display:flex;flex-direction:column;gap:5px}
+.row{display:flex;gap:6px;align-items:center}
+.row>*{flex:1;min-width:0}
+label input,label select{width:100%}
+label.check input{width:auto}
+.pal{display:flex;gap:8px;align-items:center;text-align:left}
+.pal i,.sw{width:16px;height:16px;border-radius:3px;display:inline-block;flex:none;border:1px solid #0006}
+.pal small{margin-left:auto;opacity:.65}
+label{display:flex;flex-direction:column;gap:3px;color:var(--dim);font-size:12px;margin-bottom:8px}
+label input,label select{color:var(--text);font-size:13px}
+label.check{flex-direction:row;align-items:center;gap:8px;color:var(--text)}
+.stage{display:flex;flex-direction:column;min-width:0;min-height:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:1px solid var(--line);align-items:center}
+.bar input[type=number]{width:68px}
+#wrap{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;display:block}
+#hud{position:absolute;left:10px;bottom:10px;background:#000a;border-radius:6px;padding:4px 9px;pointer-events:none;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:4px;margin-bottom:12px}
+.tabs button{flex:1}
+.tab[hidden]{display:none}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.card div{flex:1;min-width:0;overflow:hidden}
+.card small{color:var(--dim);display:block}
+p.note{color:var(--dim);font-size:12px;margin:6px 0}
+pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px solid var(--line);border-radius:6px;padding:8px;font-size:11px}
+#toasts{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 28px));z-index:5}
+.toast{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px 12px;box-shadow:0 8px 24px #0008;cursor:pointer}
+.toast.err{border-left-color:var(--bad)}
+.toast.warn{border-left-color:var(--warn)}
+@media(max-width:860px){
+  body{display:block;height:auto}
+  main{display:flex;flex-direction:column}
+  .stage{height:70vh;order:-1}
+  aside{border:0;border-top:1px solid var(--line);overflow:visible}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Server Game <span>Studio</span></h1>
+  <input id="title" placeholder="Game title" aria-label="Game title" maxlength="80">
+  <input id="slug" placeholder="slug-like-this" aria-label="Slug" maxlength="64" spellcheck="false">
+  <span class="grow"></span>
+  <span id="who">Not signed in</span>
+  <button id="auth" disabled>Sign in with Google</button>
+  <button id="publish" class="primary" disabled>Publish to Firebase</button>
+</header>
+
+<main>
+<aside>
+  <h2>Blocks</h2>
+  <div id="palette" class="stack"></div>
+  <h2>Open</h2>
+  <div class="stack">
+    <button data-load="sky-obby">Load Sky Obby</button>
+    <button data-load="glow-tower">Load Glow Tower</button>
+    <button id="import">Import JSON file</button>
+    <button id="new">New empty map</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+  <h2>Backup</h2>
+  <div class="stack">
+    <button id="expMap">Export Map JSON</button>
+    <button id="expFs">Export Firestore JSON</button>
+  </div>
+</aside>
+
+<section class="stage">
+  <div class="bar">
+    <button data-tool="paint" title="B">Paint</button>
+    <button data-tool="erase" title="E">Erase</button>
+    <button data-tool="rect" title="R">Rectangle</button>
+    <button data-tool="spawn" title="S">Set spawn</button>
+    <button data-tool="pan" title="P, or right-drag">Move view</button>
+    <span class="grow"></span>
+    <button id="down" title="[">▼</button>
+    <span>Layer Y</span>
+    <input type="number" id="layer" step="1" aria-label="Layer Y">
+    <button id="up" title="]">▲</button>
+    <button id="undo" title="Ctrl+Z">Undo</button>
+    <button id="redo" title="Ctrl+Y">Redo</button>
+    <button id="zout" aria-label="Zoom out">−</button>
+    <button id="zin" aria-label="Zoom in">+</button>
+    <button id="fit">Fit</button>
+  </div>
+  <div id="wrap"><canvas id="grid"></canvas><div id="hud"></div></div>
+</section>
+
+<aside class="right">
+  <div class="tabs">
+    <button data-tab="rules" class="on">Rules</button>
+    <button data-tab="blocks">Blocks</button>
+    <button data-tab="mobs">Mobs</button>
+    <button data-tab="security">Security</button>
+  </div>
+
+  <div class="tab" id="tab-rules">
+    <label>Genre<input id="genre" list="genres" maxlength="40"></label>
+    <datalist id="genres"><option>obby</option><option>adventure</option><option>survival</option><option>creative</option><option>pvp</option></datalist>
+    <label>Mode<input id="mode" list="modes" maxlength="40"></label>
+    <datalist id="modes"><option>parkour</option><option>survival</option><option>creative</option></datalist>
+    <label>Sky color<input type="color" id="skyColor"></label>
+    <label class="check"><input type="checkbox" id="voidWorld">Void world</label>
+    <label class="check"><input type="checkbox" id="allowBuilding">Allow building</label>
+    <h2>Physics</h2>
+    <div class="row">
+      <label>Gravity<input type="number" id="gravity" step="0.5"></label>
+      <label>Jump<input type="number" id="jump" step="0.5"></label>
+    </div>
+    <div class="row">
+      <label>Kill Y<input type="number" id="killY" step="1"></label>
+      <label>Max mobs<input type="number" id="maxMobs" step="1" min="0" max="200"></label>
+    </div>
+    <h2>Spawn point</h2>
+    <div class="row">
+      <label>X<input type="number" id="sx" step="0.5"></label>
+      <label>Y<input type="number" id="sy" step="0.5"></label>
+      <label>Z<input type="number" id="sz" step="0.5"></label>
+    </div>
+    <h2>Where the blocks are stored</h2>
+    <label class="check"><input type="checkbox" id="inline">Store edits inside Firestore</label>
+    <p class="note" id="storeNote"></p>
+  </div>
+
+  <div class="tab" id="tab-blocks" hidden>
+    <h2>Custom block</h2>
+    <label>Name<input id="bName" maxlength="32" placeholder="Lava brick"></label>
+    <label>Color<input type="color" id="bColor" value="#e0663c"></label>
+    <label class="check"><input type="checkbox" id="bSolid" checked>Solid</label>
+    <label class="check"><input type="checkbox" id="bGlow">Emits light</label>
+    <button id="addBlock" class="primary">Save block</button>
+    <p class="note">The same name updates the block. Your game has to read <code>config.blocks</code> to show custom blocks.</p>
+    <div id="blockList"></div>
+  </div>
+
+  <div class="tab" id="tab-mobs" hidden>
+    <h2>Mob studio</h2>
+    <label>Name<input id="mName" maxlength="32" placeholder="Mossling"></label>
+    <label>Color<input type="color" id="mColor" value="#6fbf73"></label>
+    <div class="row">
+      <label>Health<input type="number" id="mHealth" value="20" min="1"></label>
+      <label>Speed<input type="number" id="mSpeed" value="2" min="0" step="0.5"></label>
+    </div>
+    <div class="row">
+      <label>Damage<input type="number" id="mDamage" value="2" min="0"></label>
+      <label>Size<input type="number" id="mSize" value="1" min="0.1" step="0.1"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="mHostile" checked>Hostile</label>
+    <button id="addMob" class="primary">Save mob</button>
+    <p class="note">Set "Max mobs" above 0 under Rules so mobs can appear.</p>
+    <div id="mobList"></div>
+  </div>
+
+  <div class="tab" id="tab-security" hidden>
+    <h2>Firestore rules</h2>
+    <p class="note">These rules, not this page, are what block other people from writing. Sign in to fill in your email, then paste them in Firebase Console → Firestore → Rules. Keep any rules you already have for other collections.</p>
+    <pre id="rules"></pre>
+    <button id="copyRules">Copy rules</button>
+  </div>
+</aside>
+</main>
+<div id="toasts" aria-live="polite"></div>
+
+<script type="module">
+const firebaseConfig = {
+  apiKey: "AIzaSyADDGYwHg1cs_-5OnRI-YIR2P-dyFM4Rr0",
+  authDomain: "my-voxel-hub.firebaseapp.com",
+  databaseURL: "https://my-voxel-hub-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "my-voxel-hub",
+  storageBucket: "my-voxel-hub.firebasestorage.app",
+  messagingSenderId: "439298916743",
+  appId: "1:439298916743:web:eb20d137899b7e628f1322"
+};
+const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
+const SITE = "https://games.rdosio.shop";
+const MAX_INLINE = 5000, MAX_BLOCKS = 100000, DRAFT = "sgs-draft-v1";
+const BASE = [
+  {id:"moss", name:"Moss", color:"#5a9e4b", solid:true, emissive:false},
+  {id:"timber", name:"Timber", color:"#a9743f", solid:true, emissive:false},
+  {id:"glow", name:"Glow", color:"#ffd866", solid:true, emissive:true}
+];
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+/* ---------- state ---------- */
+const blank = () => ({
+  title:"New Game", slug:"new-game", genre:"obby", inline:false,
+  mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
+  maxMobs:0, gravity:32, jump:9, killY:5, spawn:{x:0,y:22,z:0},
+  blocks:[], mobs:[]
+});
+let S = blank();
+let cells = new Map();           // "x,y,z" -> block id
+let layer = 20, tool = "paint", brush = "moss";
+let undoStack = [], redoStack = [];
+
+const allBlocks = () => [...BASE, ...S.blocks];
+const blockOf = id => allBlocks().find(b => b.id === id);
+const slugify = v => String(v).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,64);
+const num = (v, d) => (v === "" || v === null || !Number.isFinite(Number(v))) ? d : Number(v);
+const hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
+
+function toast(msg, kind="ok"){
+  const t = document.createElement("div");
+  t.className = "toast " + kind;
+  t.setAttribute("role", kind === "err" ? "alert" : "status");
+  t.textContent = msg;
+  t.onclick = () => t.remove();
+  $("#toasts").append(t);
+  setTimeout(() => t.remove(), kind === "ok" ? 6000 : 12000);
+}
+
+/* ---------- serialisation ---------- */
+function edits(){
+  return [...cells].map(([k,b]) => { const [x,y,z] = k.split(",").map(Number); return {x,y,z,b}; })
+    .sort((a,c) => a.y-c.y || a.z-c.z || a.x-c.x);
+}
+function mapJson(){
+  return {
+    title:S.title, mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor,
+    spawnPoint:[S.spawn.x, S.spawn.y, S.spawn.z], killY:S.killY, allowBuilding:S.allowBuilding,
+    maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
+    blocks:S.blocks, mobs:S.mobs, edits:edits()
+  };
+}
+function firestoreDoc(){
+  const d = {
+    title:S.title.trim(), slug:S.slug, genre:S.genre.trim(), isPublished:true,
+    config:{
+      mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor, allowBuilding:S.allowBuilding,
+      maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump, killY:S.killY,
+      spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m}))
+    }
+  };
+  if (S.inline) d.edits = edits();
+  else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
+  return d;
+}
+/* Accepts both the map file format and the Firestore export. */
+function load(data, fallbackSlug){
+  if (!data || typeof data !== "object") throw new Error("Not a map file.");
+  const c = data.config || data, n = blank();
+  n.title = String(data.title || fallbackSlug || n.title);
+  n.slug = slugify(data.slug || fallbackSlug || n.title);
+  n.genre = String(data.genre || (c.mode === "parkour" ? "obby" : c.mode || "adventure"));
+  n.inline = !!data.config && Array.isArray(data.edits);
+  for (const k of ["voidWorld","allowBuilding"]) if (k in c) n[k] = !!c[k];
+  for (const k of ["maxMobs","gravity","jump","killY"]) n[k] = num(c[k], n[k]);
+  n.mode = String(c.mode || n.mode);
+  n.skyColor = hex(c.skyColor, n.skyColor);
+  const p = c.spawnPoint;
+  if (Array.isArray(p)) n.spawn = {x:num(p[0],0), y:num(p[1],0), z:num(p[2],0)};
+  else if (p) n.spawn = {x:num(p.x,0), y:num(p.y,0), z:num(p.z,0)};
+  n.blocks = (Array.isArray(c.blocks) ? c.blocks : []).filter(b => b && slugify(b.id) && !BASE.some(x => x.id === b.id))
+    .map(b => ({id:slugify(b.id), name:String(b.name || b.id), color:hex(b.color,"#999999"), solid:b.solid !== false, emissive:!!b.emissive}));
+  n.mobs = (Array.isArray(c.mobs) ? c.mobs : []).filter(m => m && slugify(m.id || m.name))
+    .map(m => ({id:slugify(m.id || m.name), name:String(m.name || m.id), color:hex(m.color,"#999999"),
+      health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), hostile:!!m.hostile}));
+  const list = Array.isArray(data.edits) ? data.edits : [];
+  if (list.length > MAX_BLOCKS) throw new Error("Map is too large for this editor.");
+  const next = new Map();
+  for (const e of list){
+    if (!e || ![e.x,e.y,e.z].every(Number.isInteger)) continue;
+    const id = slugify(e.b);
+    if (!id) continue;
+    if (![...BASE, ...n.blocks].some(b => b.id === id)) n.blocks.push({id, name:id, color:"#c06bd6", solid:true, emissive:false});
+    next.set(`${e.x},${e.y},${e.z}`, id);
+  }
+  S = n; cells = next; undoStack = []; redoStack = []; brush = "moss";
+  const ys = [...cells.keys()].map(k => +k.split(",")[1]);
+  layer = ys.length ? Math.min(...ys) : Math.floor(S.spawn.y) - 2;
+  syncForm(); renderLists(); fit(); save();
+}
+
+let saveTimer;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(DRAFT, JSON.stringify({...firestoreDoc(), slug:S.slug, edits:edits(), _inline:S.inline, _layer:layer})); } catch {}
+  }, 300);
+}
+
+/* ---------- canvas ---------- */
+const cv = $("#grid"), g = cv.getContext("2d");
+let view = {x:0, z:0, size:26}, hover = null, drag = null;
+const W = () => cv.clientWidth, H = () => cv.clientHeight;
+const toScreen = (x,z) => [W()/2 + (x-view.x-.5)*view.size, H()/2 + (z-view.z-.5)*view.size];
+function toCell(e){
+  const r = cv.getBoundingClientRect();
+  return {x:Math.floor((e.clientX-r.left-W()/2)/view.size + view.x+.5), z:Math.floor((e.clientY-r.top-H()/2)/view.size + view.z+.5)};
+}
+let queued = false;
+function draw(){
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(paintCanvas);
+}
+function paintCanvas(){
+  queued = false;
+  const dpr = devicePixelRatio || 1, w = W(), h = H(), s = view.size;
+  if (cv.width !== Math.round(w*dpr) || cv.height !== Math.round(h*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+  const colors = new Map(allBlocks().map(b => [b.id,b]));
+  const layerCells = y => {
+    const out = [];
+    for (const [k,id] of cells){ const [x,cy,z] = k.split(",").map(Number); if (cy === y) out.push([x,z,id]); }
+    return out;
+  };
+  g.globalAlpha = .22;                                   // layer below, as a ghost
+  for (const [x,z,id] of layerCells(layer-1)){ const [px,py] = toScreen(x,z); g.fillStyle = colors.get(id)?.color || "#999"; g.fillRect(px,py,s,s); }
+  g.globalAlpha = 1;
+  for (const [x,z,id] of layerCells(layer)){
+    const [px,py] = toScreen(x,z), b = colors.get(id);
+    g.fillStyle = b?.color || "#999"; g.fillRect(px+1,py+1,s-2,s-2);
+    if (b?.emissive){ g.strokeStyle = "#fffbe6"; g.lineWidth = 2; g.strokeRect(px+3,py+3,s-6,s-6); }
+  }
+  g.lineWidth = 1;
+  const [ox,oz] = toScreen(0,0);
+  for (let px = ((ox%s)+s)%s; px <= w; px += s){ g.strokeStyle = "#ffffff14"; g.beginPath(); g.moveTo(Math.round(px)+.5,0); g.lineTo(Math.round(px)+.5,h); g.stroke(); }
+  for (let py = ((oz%s)+s)%s; py <= h; py += s){ g.strokeStyle = "#ffffff14"; g.beginPath(); g.moveTo(0,Math.round(py)+.5); g.lineTo(w,Math.round(py)+.5); g.stroke(); }
+  g.strokeStyle = "#7ee0a166"; g.strokeRect(ox,oz,s,s);  // origin
+  const [sx,sz] = toScreen(S.spawn.x, S.spawn.z);
+  g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 2;
+  g.globalAlpha = Math.abs(S.spawn.y - layer) <= 2 ? 1 : .4;
+  g.beginPath(); g.arc(sx+s/2, sz+s/2, s*.28, 0, 7); g.fill(); g.stroke();
+  g.globalAlpha = 1;
+  if (drag?.kind === "rect"){
+    const [ax,ay] = toScreen(Math.min(drag.a.x,drag.b.x), Math.min(drag.a.z,drag.b.z));
+    g.strokeStyle = "#fff"; g.strokeRect(ax,ay,(Math.abs(drag.a.x-drag.b.x)+1)*s,(Math.abs(drag.a.z-drag.b.z)+1)*s);
+  } else if (hover){
+    const [px,py] = toScreen(hover.x,hover.z); g.strokeStyle = "#ffffffaa"; g.strokeRect(px,py,s,s);
+  }
+  $("#hud").textContent = `${hover ? `x ${hover.x}  z ${hover.z}  ` : ""}y ${layer} · ${cells.size} blocks · ● spawn`;
+  renderCounts();
+}
+function fit(){
+  const pts = [...cells.keys()].map(k => k.split(",").map(Number));
+  const xs = pts.map(p => p[0]).concat(Math.floor(S.spawn.x)), zs = pts.map(p => p[2]).concat(Math.floor(S.spawn.z));
+  const minX = xs.reduce((a,b) => Math.min(a,b)), maxX = xs.reduce((a,b) => Math.max(a,b));
+  const minZ = zs.reduce((a,b) => Math.min(a,b)), maxZ = zs.reduce((a,b) => Math.max(a,b));
+  view.x = (minX+maxX)/2; view.z = (minZ+maxZ)/2;
+  view.size = Math.max(6, Math.min(34, W()/(maxX-minX+5), H()/(maxZ-minZ+5))) || 26;
+  draw();
+}
+
+/* ---------- editing with undo ---------- */
+let stroke = null;
+function setCell(k, id){
+  const before = cells.get(k) ?? null;
+  if (before === id) return;
+  if (id !== null && before === null && cells.size >= MAX_BLOCKS) return;
+  if (!stroke.has(k)) stroke.set(k, before);
+  id === null ? cells.delete(k) : cells.set(k, id);
+}
+function commit(){
+  if (stroke?.size){ undoStack.push(stroke); if (undoStack.length > 100) undoStack.shift(); redoStack = []; save(); }
+  stroke = null;
+}
+function step(from, to){
+  if (drag) return;
+  const s = from.pop(); if (!s) return;
+  const inverse = new Map();
+  for (const [k,id] of s){ inverse.set(k, cells.get(k) ?? null); id === null ? cells.delete(k) : cells.set(k,id); }
+  to.push(inverse); draw(); save();
+}
+function apply(c, kind){ setCell(`${c.x},${layer},${c.z}`, kind === "erase" ? null : brush); }
+function line(a, b, kind){
+  const n = Math.max(Math.abs(b.x-a.x), Math.abs(b.z-a.z), 1);
+  for (let i = 0; i <= n; i++) apply({x:Math.round(a.x+(b.x-a.x)*i/n), z:Math.round(a.z+(b.z-a.z)*i/n)}, kind);
+}
+cv.addEventListener("pointerdown", e => {
+  if (drag) return;
+  cv.setPointerCapture(e.pointerId);
+  const c = toCell(e);
+  const kind = (e.button !== 0 || tool === "pan") ? "pan" : tool;
+  if (kind === "spawn"){ S.spawn = {x:c.x, y:layer+2, z:c.z}; syncForm(); draw(); save(); return; }
+  drag = {kind, a:c, b:c, px:e.clientX, pz:e.clientY, id:e.pointerId};
+  if (kind === "paint" || kind === "erase"){ stroke = new Map(); apply(c, kind); }
+  draw();
+});
+cv.addEventListener("pointermove", e => {
+  if (drag && e.pointerId !== drag.id) return;
+  if (drag?.kind === "pan"){
+    view.x -= (e.clientX-drag.px)/view.size; view.z -= (e.clientY-drag.pz)/view.size;
+    drag.px = e.clientX; drag.pz = e.clientY;
+  }
+  hover = toCell(e);
+  if (drag && (drag.kind === "paint" || drag.kind === "erase")) line(drag.b, hover, drag.kind);
+  if (drag) drag.b = hover;
+  draw();
+});
+function endDrag(e){
+  if (!drag || e.pointerId !== drag.id) return;
+  if (drag.kind === "rect" && e.type === "pointerup"){
+    const {a,b} = drag;
+    if ((Math.abs(a.x-b.x)+1)*(Math.abs(a.z-b.z)+1) > 10000) toast("Rectangle is too big (10,000 cell limit).","warn");
+    else {
+      stroke = new Map();
+      for (let x = Math.min(a.x,b.x); x <= Math.max(a.x,b.x); x++)
+        for (let z = Math.min(a.z,b.z); z <= Math.max(a.z,b.z); z++) apply({x,z},"paint");
+    }
+  }
+  drag = null; commit(); draw();
+}
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+cv.addEventListener("pointerleave", () => { hover = null; draw(); });
+cv.addEventListener("contextmenu", e => e.preventDefault());
+const zoom = f => { view.size = Math.max(6, Math.min(64, view.size*f)); draw(); };
+cv.addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.12 : 1/1.12); }, {passive:false});
+new ResizeObserver(draw).observe($("#wrap"));
+
+function setLayer(v){
+  if (drag) return;
+  layer = Math.trunc(num(v, layer)); $("#layer").value = layer; draw(); save();
+}
+function setTool(t){ tool = t; $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); }
+
+/* ---------- panels ---------- */
+function el(tag, props={}, ...kids){
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids); return n;
+}
+const swatch = (color, tag="span") => { const s = el(tag,{className:"sw"}); s.style.background = color; return s; };
+function renderCounts(){
+  const counts = {};
+  for (const id of cells.values()) counts[id] = (counts[id]||0)+1;
+  $$("#palette small").forEach(s => s.textContent = counts[s.dataset.id] || 0);
+}
+function renderLists(){
+  $("#palette").replaceChildren(...allBlocks().map(b => {
+    const count = el("small");
+    count.dataset.id = b.id;
+    return el("button",
+      {className:"pal" + (b.id === brush ? " on" : ""), onclick:() => { brush = b.id; if (tool !== "rect") setTool("paint"); renderLists(); }},
+      swatch(b.color,"i"), b.name, count);
+  }));
+  $("#blockList").replaceChildren(...S.blocks.map(b => el("div",{className:"card"},
+    swatch(b.color),
+    el("div",{}, b.name, el("small",{textContent:`${b.id} · ${b.solid?"solid":"passable"}${b.emissive?" · light":""}`})),
+    el("button",{textContent:"Edit", onclick:() => { $("#bName").value=b.name; $("#bColor").value=b.color; $("#bSolid").checked=b.solid; $("#bGlow").checked=b.emissive; }}),
+    el("button",{textContent:"Delete", onclick:() => {
+      const used = [...cells.values()].filter(v => v === b.id).length;
+      if (used && !confirm(`Delete "${b.name}" and its ${used} placed blocks?`)) return;
+      for (const [k,v] of cells) if (v === b.id) cells.delete(k);
+      S.blocks = S.blocks.filter(x => x !== b); if (brush === b.id) brush = "moss";
+      undoStack = []; redoStack = []; renderLists(); draw(); save();
+    }}))));
+  $("#mobList").replaceChildren(...S.mobs.map(m => el("div",{className:"card"},
+    swatch(m.color),
+    el("div",{}, m.name, el("small",{textContent:`HP ${m.health} · speed ${m.speed} · dmg ${m.damage} · ${m.hostile?"hostile":"friendly"}`})),
+    el("button",{textContent:"Edit", onclick:() => {
+      $("#mName").value=m.name; $("#mColor").value=m.color; $("#mHealth").value=m.health; $("#mSpeed").value=m.speed;
+      $("#mDamage").value=m.damage; $("#mSize").value=m.size; $("#mHostile").checked=m.hostile;
+    }}),
+    el("button",{textContent:"Delete", onclick:() => { S.mobs = S.mobs.filter(x => x !== m); renderLists(); save(); }}))));
+  renderCounts();
+}
+function upsert(list, item){
+  const i = list.findIndex(x => x.id === item.id);
+  i < 0 ? list.push(item) : list[i] = item;
+}
+$("#addBlock").onclick = () => {
+  const name = $("#bName").value.trim(), id = slugify(name);
+  if (!id) return toast("Give the block a name (letters or numbers).","err");
+  if (BASE.some(b => b.id === id)) return toast(`"${id}" is a built-in block. Pick another name.`,"err");
+  upsert(S.blocks, {id, name, color:$("#bColor").value, solid:$("#bSolid").checked, emissive:$("#bGlow").checked});
+  brush = id; renderLists(); draw(); save(); toast(`Block "${name}" saved.`);
+};
+$("#addMob").onclick = () => {
+  const name = $("#mName").value.trim(), id = slugify(name);
+  if (!id) return toast("Give the mob a name (letters or numbers).","err");
+  upsert(S.mobs, {id, name, color:$("#mColor").value,
+    health:Math.max(1,num($("#mHealth").value,20)), speed:Math.max(0,num($("#mSpeed").value,2)),
+    damage:Math.max(0,num($("#mDamage").value,0)), size:Math.max(.1,num($("#mSize").value,1)),
+    hostile:$("#mHostile").checked});
+  renderLists(); save(); toast(`Mob "${name}" saved.`);
+};
+
+/* ---------- settings form ---------- */
+const TEXT = ["title","slug","genre","mode","skyColor"], NUM = ["gravity","jump","killY","maxMobs"], BOOL = ["voidWorld","allowBuilding","inline"];
+function syncForm(){
+  TEXT.concat(NUM).forEach(k => $("#"+k).value = S[k]);
+  BOOL.forEach(k => $("#"+k).checked = S[k]);
+  for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
+  $("#layer").value = layer;
+  storeNote();
+}
+function storeNote(){
+  $("#storeNote").textContent = S.inline
+    ? `Publishing saves the blocks in the document. No JSON file needed. Limit ${MAX_INLINE} blocks.`
+    : `The game loads ${SITE}/maps/${S.slug || "<slug>"}.json. After editing blocks, export the map JSON and upload it to maps/ before publishing.`;
+}
+TEXT.forEach(k => $("#"+k).addEventListener("input", e => { S[k] = e.target.value; storeNote(); save(); }));
+$("#slug").addEventListener("change", e => { S.slug = e.target.value = slugify(e.target.value); storeNote(); save(); });
+NUM.forEach(k => $("#"+k).addEventListener("change", e => {
+  S[k] = num(e.target.value, S[k]); if (k === "maxMobs") S[k] = Math.max(0, Math.min(200, Math.trunc(S[k])));
+  e.target.value = S[k]; save();
+}));
+BOOL.forEach(k => $("#"+k).addEventListener("change", e => { S[k] = e.target.checked; storeNote(); save(); }));
+for (const a of ["x","y","z"]) $("#s"+a).addEventListener("change", e => { S.spawn[a] = num(e.target.value, S.spawn[a]); e.target.value = S.spawn[a]; draw(); save(); });
+
+/* ---------- toolbar, files ---------- */
+$$("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$$("[data-tab]").forEach(b => b.onclick = () => {
+  $$("[data-tab]").forEach(x => x.classList.toggle("on", x === b));
+  $$(".tab").forEach(t => t.hidden = t.id !== "tab-" + b.dataset.tab);
+});
+$("#up").onclick = () => setLayer(layer+1);
+$("#down").onclick = () => setLayer(layer-1);
+$("#layer").onchange = e => setLayer(e.target.value);
+$("#undo").onclick = () => step(undoStack, redoStack);
+$("#redo").onclick = () => step(redoStack, undoStack);
+$("#zin").onclick = () => zoom(1.25);
+$("#zout").onclick = () => zoom(.8);
+$("#fit").onclick = fit;
+addEventListener("keydown", e => {
+  if (e.target.matches("input,textarea,select")) return;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey){
+    if (k === "z"){ e.preventDefault(); e.shiftKey ? step(redoStack,undoStack) : step(undoStack,redoStack); }
+    else if (k === "y"){ e.preventDefault(); step(redoStack,undoStack); }
+    return;
+  }
+  const t = {b:"paint",e:"erase",r:"rect",s:"spawn",p:"pan"}[k];
+  if (t) setTool(t); else if (k === "[") setLayer(layer-1); else if (k === "]") setLayer(layer+1);
+});
+
+const discardOk = () => !cells.size || confirm("Replace the map in the editor? Unexported block changes will be lost.");
+$("#new").onclick = () => { if (discardOk()) load({}, "new-game"); };
+$$("[data-load]").forEach(b => b.onclick = async () => {
+  if (!discardOk()) return;
+  const slug = b.dataset.load;
+  try {
+    const r = await fetch(`maps/${slug}.json`, {cache:"no-store"});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    load(await r.json(), slug); toast(`Loaded ${slug}.`);
+  } catch (err) { toast(`Could not load maps/${slug}.json: ${err.message}`,"err"); }
+});
+$("#import").onclick = () => $("#file").click();
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !discardOk()) return;
+  try { load(JSON.parse(await f.text()), f.name.replace(/(\.firestore)?\.json$/i,"")); toast(`Imported ${f.name}.`); }
+  catch (err) { toast(`Import failed: ${err.message}`,"err"); }
+};
+function download(name, data){
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:"application/json"}));
+  const a = el("a",{href:url, download:name});
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+$("#expMap").onclick = () => download(`${slugify(S.slug) || "map"}.json`, mapJson());
+$("#expFs").onclick = () => download(`${slugify(S.slug) || "map"}.firestore.json`, firestoreDoc());
+
+/* ---------- security rules text ---------- */
+let user = null;
+function rulesText(){
+  const email = user?.email && /^[^'\\\s]+$/.test(user.email) ? user.email : "YOUR_EMAIL@gmail.com";
+  return `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /serverGames/{slug} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.token.email == '${email}'
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+  }
+}`;
+}
+const showRules = () => $("#rules").textContent = rulesText();
+$("#copyRules").onclick = async () => {
+  try { await navigator.clipboard.writeText(rulesText()); toast("Rules copied."); }
+  catch { toast("Copy was blocked. Select the text and copy it.","warn"); }
+};
+
+/* ---------- start the editor (works even if Firebase can't load) ---------- */
+setTool("paint");
+try {
+  const d = JSON.parse(localStorage.getItem(DRAFT));
+  if (!d) throw 0;
+  load(d, d.slug);
+  S.inline = !!d._inline; layer = num(d._layer, layer); syncForm(); draw();
+} catch {
+  load({}, "new-game");
+  fetch("maps/glow-tower.json").then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && !cells.size) load(j, "glow-tower"); }).catch(() => {});
+}
+showRules();
+
+/* ---------- Firebase ---------- */
+function explain(err){
+  const code = err?.code || "";
+  if (code === "permission-denied") return `Permission denied for ${user?.email}. Check that the Firestore rules contain this exact email (see the Security tab).`;
+  if (code === "auth/unauthorized-domain") return `Add ${location.hostname} under Firebase Console → Authentication → Settings → Authorized domains.`;
+  if (code === "auth/operation-not-allowed") return "Enable Google under Firebase Console → Authentication → Sign-in method.";
+  if (code === "auth/popup-blocked") return "The browser blocked the sign-in popup. Allow popups and try again.";
+  return err?.message || String(err);
+}
+
+/* Returns false if the person cancels because the hosted file is missing or different. */
+async function checkHostedFile(doc){
+  let res;
+  try { res = await fetch(doc.editsUrl, {cache:"no-store"}); }
+  catch { return confirm(`Could not reach ${doc.editsUrl} to check it. Publish anyway?`); }
+  if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
+  const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
+  let same = false;
+  try { same = norm((await res.json()).edits) === norm(edits()); } catch {}
+  return same || confirm(`The hosted ${S.slug}.json has different blocks from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
+}
+
+try {
+  const [{initializeApp}, A, F] = await Promise.all(["firebase-app.js","firebase-auth.js","firebase-firestore.js"].map(f => import(SDK + f)));
+  const app = initializeApp(firebaseConfig);
+  const auth = A.getAuth(app), db = F.getFirestore(app);
+  const provider = new A.GoogleAuthProvider();
+  provider.setCustomParameters({prompt:"select_account"});
+
+  A.onAuthStateChanged(auth, u => {
+    user = u;
+    $("#who").textContent = u ? u.email : "Not signed in";
+    $("#who").title = u?.email || "";
+    $("#auth").textContent = u ? "Sign out" : "Sign in with Google";
+    showRules();
+  });
+  $("#auth").onclick = async () => {
+    try { user ? await A.signOut(auth) : await A.signInWithPopup(auth, provider); }
+    catch (err) {
+      if (!["auth/popup-closed-by-user","auth/cancelled-popup-request"].includes(err.code)) toast(explain(err),"err");
+    }
+  };
+  $("#publish").onclick = async () => {
+    if (!user) return toast("Sign in with Google before publishing.","err");
+    S.slug = $("#slug").value = slugify(S.slug);
+    if (!S.slug) return toast("Enter a slug, such as glow-tower.","err");
+    if (!S.title.trim()) return toast("Enter a title.","err");
+    const payload = firestoreDoc();
+    if (S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
+      return toast("Too large to store in Firestore. Turn off the toggle and upload the JSON file instead.","err");
+    const button = $("#publish");
+    button.disabled = true; button.textContent = "Publishing…";
+    let slow;
+    try {
+      if (!S.inline && !(await checkHostedFile(payload))) return;
+      // merge:true keeps old fields, so remove the storage field not in use
+      const data = {...payload, [S.inline ? "editsUrl" : "edits"]: F.deleteField()};
+      slow = setTimeout(() => toast("Still waiting for Firestore. Check your connection.","warn"), 12000);
+      await F.setDoc(F.doc(db, "serverGames", payload.slug), data, {merge:true});
+      toast(`Published to serverGames/${payload.slug}!`);
+    } catch (err) {
+      toast(`Publish failed: ${explain(err)}`,"err");
+    } finally {
+      clearTimeout(slow);
+      button.disabled = false; button.textContent = "Publish to Firebase";
+    }
+  };
+  $("#auth").disabled = false;
+  $("#publish").disabled = false;
+} catch (err) {
+  console.error(err);
+  toast("Firebase could not load, so publishing is off. The editor and exports still work.","err");
+}
+</script>
+</body>
+</html>
