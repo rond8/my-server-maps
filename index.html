@@ -205,10 +205,14 @@ const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
 const SITE = "https://games.rdosio.shop";
 const MAX_INLINE = 5000, MAX_BLOCKS = 100000, DRAFT = "sgs-draft-v2", OLD_DRAFT = "sgs-draft-v1",
   HEIGHT = 24 /* the game world is y 0..23 (H in game.js) */;
+// Same ids, names and colors as content/blocks/ in the game, in its load order.
 const BASE = [
-  {id:"moss", name:"Moss", color:"#5a9e4b", solid:true, emissive:false},
-  {id:"timber", name:"Timber", color:"#a9743f", solid:true, emissive:false},
-  {id:"glow", name:"Glow", color:"#ffd866", solid:true, emissive:true}
+  {id:"moss", name:"Moss", color:"#3fbf8f", solid:true, emissive:false},
+  {id:"clay", name:"Clay", color:"#9a5b4f", solid:true, emissive:false},
+  {id:"slate", name:"Slate", color:"#6d6a8a", solid:true, emissive:false},
+  {id:"timber", name:"Timber", color:"#d99a4e", solid:true, emissive:false},
+  {id:"glow", name:"Glow", color:"#ffd23f", solid:true, emissive:true},
+  {id:"gold", name:"Gold", color:"#f2b21f", solid:true, emissive:false, hint:"Checkpoint in parkour and void games"}
 ];
 
 const $ = s => document.querySelector(s);
@@ -229,6 +233,7 @@ let undoStack = [], redoStack = [];
 const allBlocks = () => [...BASE, ...S.blocks];
 const blockOf = id => allBlocks().find(b => b.id === id);
 const slugify = v => String(v).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,64);
+const blockId = v => slugify(v).replace(/-/g,"_");
 const num = (v, d) => (v === "" || v === null || !Number.isFinite(Number(v))) ? d : Number(v);
 const hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
 
@@ -283,8 +288,8 @@ function load(data, fallbackSlug){
   const p = c.spawnPoint;
   if (Array.isArray(p)) n.spawn = {x:num(p[0],0), y:num(p[1],0), z:num(p[2],0)};
   else if (p) n.spawn = {x:num(p.x,0), y:num(p.y,0), z:num(p.z,0)};
-  n.blocks = (Array.isArray(c.blocks) ? c.blocks : []).filter(b => b && slugify(b.id) && !BASE.some(x => x.id === b.id))
-    .map(b => ({id:slugify(b.id), name:String(b.name || b.id), color:hex(b.color,"#999999"), solid:b.solid !== false, emissive:!!b.emissive}));
+  n.blocks = (Array.isArray(c.blocks) ? c.blocks : []).filter(b => b && blockId(b.id) && !BASE.some(x => x.id === b.id))
+    .map(b => ({id:blockId(b.id), name:String(b.name || b.id), color:hex(b.color,"#999999"), solid:b.solid !== false, emissive:!!b.emissive}));
   n.mobs = (Array.isArray(c.mobs) ? c.mobs : []).filter(m => m && slugify(m.id || m.name))
     .map(m => ({id:slugify(m.id || m.name), name:String(m.name || m.id), color:hex(m.color,"#999999"),
       health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), hostile:!!m.hostile}));
@@ -295,7 +300,7 @@ function load(data, fallbackSlug){
   for (const e of list){
     if (!e || ![e.x,e.y,e.z].every(Number.isInteger)) continue;
     if (e.y < 0 || e.y >= HEIGHT) { outside++; continue; }
-    const id = slugify(e.b);
+    const id = blockId(e.b);
     if (!id) continue;
     if (![...BASE, ...n.blocks].some(b => b.id === id)) n.blocks.push({id, name:id, color:"#c06bd6", solid:true, emissive:false});
     next.set(`${e.x},${e.y},${e.z}`, id);
@@ -468,7 +473,7 @@ function renderLists(){
     const count = el("small");
     count.dataset.id = b.id;
     return el("button",
-      {className:"pal" + (b.id === brush ? " on" : ""), onclick:() => { brush = b.id; if (tool !== "rect") setTool("paint"); renderLists(); }},
+      {className:"pal" + (b.id === brush ? " on" : ""), title:b.hint || "", onclick:() => { brush = b.id; if (tool !== "rect") setTool("paint"); renderLists(); }},
       swatch(b.color,"i"), b.name, count);
   }));
   $("#blockList").replaceChildren(...S.blocks.map(b => el("div",{className:"card"},
@@ -497,7 +502,7 @@ function upsert(list, item){
   i < 0 ? list.push(item) : list[i] = item;
 }
 $("#addBlock").onclick = () => {
-  const name = $("#bName").value.trim(), id = slugify(name);
+  const name = $("#bName").value.trim(), id = blockId(name);
   if (!id) return toast("Give the block a name (letters or numbers).","err");
   if (BASE.some(b => b.id === id)) return toast(`"${id}" is a built-in block. Pick another name.`,"err");
   upsert(S.blocks, {id, name, color:$("#bColor").value, solid:$("#bSolid").checked, emissive:$("#bGlow").checked});
