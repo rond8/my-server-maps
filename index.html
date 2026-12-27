@@ -65,6 +65,17 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
   .stage{height:70vh;order:-1}
   aside{border:0;border-top:1px solid var(--line);overflow:visible}
 }
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{color:var(--text);text-decoration:none;border:1px solid var(--line);background:var(--panel2);border-radius:6px;padding:6px 10px}
+nav a.on{background:var(--accent);border-color:var(--accent);color:#08120c;font-weight:600}
+main>[hidden]{display:none!important}
+.page{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:16px;padding:16px;overflow:auto;min-height:0;align-content:start;max-width:1100px;width:100%;margin:0 auto}
+.page h2 small{text-transform:none;letter-spacing:0;font-weight:400}
+.page .row{margin-bottom:6px}
+canvas#bView,canvas#bPaint{position:static;background:#0b1012;border:1px solid var(--line);border-radius:8px;touch-action:none}
+canvas#bView{width:100%;height:auto;aspect-ratio:26/17;cursor:grab}
+canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;image-rendering:pixelated}
+@media(max-width:860px){.page{display:flex;flex-direction:column}}
 </style>
 </head>
 <body>
@@ -72,6 +83,11 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
   <h1>Server Game <span>Studio</span></h1>
   <input id="title" placeholder="Game title" aria-label="Game title" maxlength="80">
   <input id="slug" placeholder="slug-like-this" aria-label="Slug" maxlength="64" spellcheck="false">
+  <nav>
+    <a href="#map" data-page="map">Map</a>
+    <a href="#blocks" data-page="blocks">Block designer</a>
+    <a href="#mobs" data-page="mobs">Mob designer</a>
+  </nav>
   <span class="grow"></span>
   <span id="who">Not signed in</span>
   <button id="auth" disabled>Sign in with Google</button>
@@ -126,8 +142,6 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
 <aside class="right">
   <div class="tabs">
     <button data-tab="rules" class="on">Rules</button>
-    <button data-tab="blocks">Blocks</button>
-    <button data-tab="mobs">Mobs</button>
     <button data-tab="security">Security</button>
   </div>
 
@@ -191,33 +205,77 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     <p class="note" id="storeNote"></p>
   </div>
 
-  <div class="tab" id="tab-blocks" hidden>
-    <h2>Custom block</h2>
+  <div class="tab" id="tab-security" hidden>
+    <h2>Firestore rules</h2>
+    <p class="note">These rules, not this page, are what block other people from writing. Sign in to fill in your email, then paste them in Firebase Console → Firestore → Rules. Keep any rules you already have for other collections.</p>
+    <pre id="rules"></pre>
+    <button id="copyRules">Copy rules</button>
+  </div>
+</aside>
+<section class="page" id="page-blocks" hidden>
+  <div class="pview">
+    <h2>Block designer <small>(attributes need the updated app)</small></h2>
+    <canvas id="bView" width="520" height="340" aria-label="Block preview. Drag to turn it."></canvas>
+    <h2>Paint the faces (8 x 8)</h2>
+    <canvas id="bPaint" width="320" height="320" aria-label="Pixel painter"></canvas>
+    <div class="row">
+      <label>Brush color<input type="color" id="bBrush" value="#8a2f1f"></label>
+      <label>Pattern<select id="bPattern">
+        <option value="">Choose a pattern…</option>
+        <option value="plain">No painting (plain color)</option>
+        <option value="bricks">Bricks</option>
+        <option value="planks">Planks</option>
+        <option value="checker">Checker</option>
+        <option value="speckle">Speckle</option>
+        <option value="border">Frame</option>
+        <option value="arrows">Arrows</option>
+      </select></label>
+    </div>
+  </div>
+  <div class="pform">
+    <label>Start from<select id="bPreset">
+      <option value="">Choose a block type…</option>
+      <option value="crate">Breakable crate</option>
+      <option value="fire">Fire (walk through, burns)</option>
+      <option value="lava">Lava (deadly)</option>
+      <option value="mud">Mud (slows)</option>
+      <option value="boost">Speed pad</option>
+      <option value="jump">Jump pad</option>
+      <option value="heal">Healing tile</option>
+      <option value="platform">Moving platform</option>
+    </select></label>
     <label>Name<input id="bName" maxlength="32" placeholder="Lava brick"></label>
-    <label>Color<input type="color" id="bColor" value="#e0663c"></label>
-    <label class="check"><input type="checkbox" id="bSolid" checked>Solid</label>
+    <label>Base color<input type="color" id="bColor" value="#e0663c"></label>
+    <label class="check"><input type="checkbox" id="bSolid" checked>Solid (off = walk through it)</label>
     <label class="check"><input type="checkbox" id="bGlow">Emits light</label>
+    <h2>Attributes</h2>
+    <label class="check"><input type="checkbox" id="aBreak">Can be destroyed (mine it or shoot it)</label>
+    <label class="check"><input type="checkbox" id="aDeadly">Deadly (send back to spawn)</label>
+    <label class="check"><input type="checkbox" id="aSlow">Slows the player</label>
+    <label class="check"><input type="checkbox" id="aFast">Speeds the player up</label>
+    <div class="row">
+      <label>Flame damage / sec<input type="number" id="aFlame" value="0" min="0" max="20"></label>
+      <label>Heal / sec<input type="number" id="aHeal" value="0" min="0" max="20"></label>
+      <label>Bounce power<input type="number" id="aBounce" value="0" min="0" max="30"></label>
+    </div>
+    <label>Moving<select id="aAxis">
+      <option value="">Stays still</option>
+      <option value="x">Left and right (X)</option>
+      <option value="y">Up and down (Y)</option>
+      <option value="z">Forward and back (Z)</option>
+    </select></label>
+    <div class="row">
+      <label>Distance (blocks, minus = other way)<input type="number" id="aDist" value="3" min="-12" max="12"></label>
+      <label>Speed<input type="number" id="aSpeed" value="2" min="0.2" max="8" step="0.2"></label>
+    </div>
     <button id="addBlock" class="primary">Save block</button>
-    <p class="note">Custom blocks need the updated app files once. After that, new blocks arrive when you publish. A block that is not solid can be walked through.</p>
+    <p class="note">Save the block, then go to Map and paint with it. Publish when you are done. Moving blocks cannot be the goal or a checkpoint.</p>
     <div id="blockList"></div>
   </div>
-
-  <div class="tab" id="tab-mobs" hidden>
-    <h2>Mob studio</h2>
-    <label>Name<input id="mName" maxlength="32" placeholder="Mossling"></label>
-    <label>Color<input type="color" id="mColor" value="#6fbf73"></label>
-    <div class="row">
-      <label>Health<input type="number" id="mHealth" value="20" min="1"></label>
-      <label>Speed<input type="number" id="mSpeed" value="2" min="0" step="0.5"></label>
-    </div>
-    <div class="row">
-      <label>Damage<input type="number" id="mDamage" value="2" min="0"></label>
-      <label>Size<input type="number" id="mSize" value="1" min="0.1" step="0.1"></label>
-    </div>
-    <label>Shoots from (blocks, 0 = melee only)<input type="number" id="mRange" value="0" min="0" max="40"></label>
-    <label class="check"><input type="checkbox" id="mHostile" checked>Hostile</label>
-
-    <h2>Shape (needs app update)</h2>
+</section>
+<section class="page" id="page-mobs" hidden>
+  <div class="pview">
+    <h2>Mob designer <small>(shapes need the updated app)</small></h2>
     <label>Start from<select id="mPreset">
       <option value="">Choose a starting shape…</option>
       <option value="simple">Simple block (uses the color above)</option>
@@ -245,18 +303,26 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
       <label>Part color<input type="color" id="pc"></label>
     </div>
     <p class="note" id="pCount"></p>
+  </div>
+  <div class="pform">
+    <label>Name<input id="mName" maxlength="32" placeholder="Mossling"></label>
+    <label>Color<input type="color" id="mColor" value="#6fbf73"></label>
+    <div class="row">
+      <label>Health<input type="number" id="mHealth" value="20" min="1"></label>
+      <label>Speed<input type="number" id="mSpeed" value="2" min="0" step="0.5"></label>
+    </div>
+    <div class="row">
+      <label>Damage<input type="number" id="mDamage" value="2" min="0"></label>
+      <label>Size<input type="number" id="mSize" value="1" min="0.1" step="0.1"></label>
+    </div>
+    <label>Shoots from (blocks, 0 = melee only)<input type="number" id="mRange" value="0" min="0" max="40"></label>
+    <label class="check"><input type="checkbox" id="mHostile" checked>Hostile</label>
+
     <button id="addMob" class="primary">Save mob</button>
     <p class="note">Save a mob, pick it in the left list, then click the map to place it (up to 40). Erase removes it. "Max mobs" under Rules is only for the game's own mobs. Needs the updated app.</p>
     <div id="mobList"></div>
   </div>
-
-  <div class="tab" id="tab-security" hidden>
-    <h2>Firestore rules</h2>
-    <p class="note">These rules, not this page, are what block other people from writing. Sign in to fill in your email, then paste them in Firebase Console → Firestore → Rules. Keep any rules you already have for other collections.</p>
-    <pre id="rules"></pre>
-    <button id="copyRules">Copy rules</button>
-  </div>
-</aside>
+</section>
 </main>
 <div id="toasts" aria-live="polite"></div>
 
@@ -372,7 +438,7 @@ function load(data, fallbackSlug){
   if (Array.isArray(p)) n.spawn = {x:num(p[0],0), y:num(p[1],0), z:num(p[2],0)};
   else if (p) n.spawn = {x:num(p.x,0), y:num(p.y,0), z:num(p.z,0)};
   n.blocks = (Array.isArray(c.blocks) ? c.blocks : []).filter(b => b && blockId(b.id) && !BASE.some(x => x.id === b.id))
-    .map(b => ({id:blockId(b.id), name:String(b.name || b.id), color:hex(b.color,"#999999"), solid:b.solid !== false, emissive:!!b.emissive}));
+    .map(b => cleanBlock({...b, id:blockId(b.id), name:String(b.name || b.id), color:hex(b.color,"#999999")}));
   n.mobs = (Array.isArray(c.mobs) ? c.mobs : []).filter(m => m && slugify(m.id || m.name))
     .map(m => ({id:slugify(m.id || m.name), name:String(m.name || m.id), color:hex(m.color,"#999999"),
       health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), range:num(m.range,0), hostile:!!m.hostile, parts:cleanParts(m.parts)}));
@@ -594,8 +660,8 @@ function renderLists(){
     swatch(m.color,"i"), m.name)));
   $("#blockList").replaceChildren(...S.blocks.map(b => el("div",{className:"card"},
     swatch(b.color),
-    el("div",{}, b.name, el("small",{textContent:`${b.id} · ${b.solid?"solid":"passable"}${b.emissive?" · light":""}`})),
-    el("button",{textContent:"Edit", onclick:() => { $("#bName").value=b.name; $("#bColor").value=b.color; $("#bSolid").checked=b.solid; $("#bGlow").checked=b.emissive; }}),
+    el("div",{}, b.name, el("small",{textContent:describeBlock(b)})),
+    el("button",{textContent:"Edit", onclick:() => blockForm(b)}),
     el("button",{textContent:"Delete", onclick:() => {
       const used = [...cells.values()].filter(v => v === b.id).length;
       if (used && !confirm(`Delete "${b.name}" and its ${used} placed blocks?`)) return;
@@ -618,12 +684,128 @@ function upsert(list, item){
   const i = list.findIndex(x => x.id === item.id);
   i < 0 ? list.push(item) : list[i] = item;
 }
+/* ---------- block designer ---------- */
+const BLOCK_FLAGS = {aBreak:"breakable", aDeadly:"deadly", aSlow:"slow", aFast:"fast"};
+const BLOCK_NUMS = {aFlame:["flame",0,20], aHeal:["heal",0,20], aBounce:["bounce",0,30]};
+function cleanBlock(b){
+  const out = {id:b.id, name:b.name, color:b.color, solid:b.solid !== false, emissive:!!b.emissive};
+  for (const key of Object.values(BLOCK_FLAGS)) if (b[key] === true) out[key] = true;
+  for (const [key,lo,hi] of Object.values(BLOCK_NUMS)) if (Number(b[key]) > 0) out[key] = clamp(Number(b[key]), lo, hi);
+  if (["x","y","z"].includes(b.moveAxis)) Object.assign(out, {moveAxis:b.moveAxis,
+    moveDist:clamp(Number(b.moveDist) || 3, -12, 12), moveSpeed:clamp(Number(b.moveSpeed) || 2, .2, 8)});
+  if (/^[0-9a-f]{384}$/i.test(b.texture)) out.texture = b.texture;
+  return out;
+}
+function describeBlock(b){
+  return [b.solid ? "solid" : "walk through", b.emissive && "light", b.breakable && "destroyable", b.deadly && "deadly",
+    b.flame && `flame ${b.flame}`, b.heal && `heal ${b.heal}`, b.slow && "slow", b.fast && "fast",
+    b.bounce && "bouncy", b.moveAxis && `moves ${b.moveAxis.toUpperCase()}`, b.texture && "painted"].filter(Boolean).join(" · ");
+}
+let pixels = null; // 64 colors once painted, otherwise the block uses its base color
+const bView = $("#bView"), bCtx = bView.getContext("2d"), bPaint = $("#bPaint"), pCtx = bPaint.getContext("2d");
+let bAngle = .7;
+const shaded = (color, k) => { const n = parseInt(color.slice(1),16); return `rgb(${[16,8,0].map(q => Math.round(((n>>q)&255)*k)).join()})`; };
+const cellColor = i => pixels ? pixels[i] : $("#bColor").value;
+function drawBlock(){
+  for (let i = 0; i < 64; i++){
+    pCtx.fillStyle = cellColor(i); pCtx.fillRect((i%8)*40, (i>>3)*40, 40, 40);
+    pCtx.strokeStyle = "#0004"; pCtx.strokeRect((i%8)*40 + .5, (i>>3)*40 + .5, 39, 39);
+  }
+  const glow = $("#bGlow").checked, ct = Math.cos(bAngle), st = Math.sin(bAngle), tilt = .5, size = 150;
+  const project = (x,y,z) => ({x:bView.width/2 + (x*ct + z*st)*size, y:bView.height/2 - (y*Math.cos(tilt) - (z*ct - x*st)*Math.sin(tilt))*size});
+  bCtx.clearRect(0,0,bView.width,bView.height);
+  // each face: top-left corner of the painting, then its right and down edges
+  const sides = [
+    [true, [-.5,.5,-.5], [1,0,0], [0,0,1], 1],
+    [ct > 0, [-.5,.5,.5], [1,0,0], [0,-1,0], .8],
+    [ct < 0, [.5,.5,-.5], [-1,0,0], [0,-1,0], .7],
+    [-st > 0, [.5,.5,.5], [0,0,-1], [0,-1,0], .62],
+    [st > 0, [-.5,.5,-.5], [0,0,1], [0,-1,0], .62],
+  ];
+  for (const [seen, o, u, v, shade] of sides){
+    if (!seen) continue;
+    const at = (a,b) => project(...o.map((c,k) => c + u[k]*a/8 + v[k]*b/8));
+    for (let i = 0; i < 64; i++){
+      const x = i%8, y = i>>3, pts = [at(x,y), at(x+1,y), at(x+1,y+1), at(x,y+1)];
+      bCtx.beginPath(); pts.forEach((p,k) => bCtx[k ? "lineTo" : "moveTo"](p.x,p.y)); bCtx.closePath();
+      bCtx.fillStyle = bCtx.strokeStyle = shaded(cellColor(i), glow ? 1 : shade); bCtx.lineWidth = 1; bCtx.fill(); bCtx.stroke();
+    }
+  }
+}
+function blockForm(b){
+  $("#bName").value = b.name || ""; $("#bColor").value = b.color || "#e0663c";
+  $("#bSolid").checked = b.solid !== false; $("#bGlow").checked = !!b.emissive;
+  for (const [id,key] of Object.entries(BLOCK_FLAGS)) $("#"+id).checked = !!b[key];
+  for (const [id,[key]] of Object.entries(BLOCK_NUMS)) $("#"+id).value = b[key] || 0;
+  $("#aAxis").value = b.moveAxis || ""; $("#aDist").value = b.moveDist || 3; $("#aSpeed").value = b.moveSpeed || 2;
+  pixels = b.texture ? b.texture.match(/.{6}/g).map(c => "#"+c) : null;
+  drawBlock();
+}
+function readBlock(){
+  const b = {color:$("#bColor").value, solid:$("#bSolid").checked, emissive:$("#bGlow").checked,
+    moveAxis:$("#aAxis").value, moveDist:$("#aDist").value, moveSpeed:$("#aSpeed").value,
+    texture:pixels ? pixels.map(c => c.slice(1)).join("") : ""};
+  for (const [id,key] of Object.entries(BLOCK_FLAGS)) b[key] = $("#"+id).checked;
+  for (const [id,[key]] of Object.entries(BLOCK_NUMS)) b[key] = Number($("#"+id).value);
+  return b;
+}
+function pattern(kind){
+  const base = $("#bColor").value, ink = $("#bBrush").value;
+  const rule = {
+    bricks: (x,y) => y%4 === 3 || x === ((y>>2)%2 ? 2 : 6),
+    planks: (x,y) => y%3 === 2,
+    checker: (x,y) => ((x>>1)+(y>>1))%2 === 1,
+    speckle: (x,y) => (x*5 + y*11 + x*y*3)%7 === 0,
+    border: (x,y) => x === 0 || y === 0 || x === 7 || y === 7,
+    arrows: (x,y) => [1,5].some(top => y >= top && y < top+3 && Math.abs(x - 3.5) - .5 === y - top),
+  }[kind];
+  pixels = rule ? Array.from({length:64}, (_,i) => rule(i%8, i>>3) ? ink : base) : null;
+  drawBlock();
+}
+const BLOCK_PRESETS = {
+  crate: {name:"Crate", color:"#b07a3c", breakable:true, look:["border","#6b4520"]},
+  fire: {name:"Fire", color:"#ff7a1a", solid:false, emissive:true, flame:3, look:["speckle","#ffd23f"]},
+  lava: {name:"Lava", color:"#d63a12", emissive:true, deadly:true, look:["speckle","#ff9a2a"]},
+  mud: {name:"Mud", color:"#5b4230", slow:true, look:["speckle","#3d2b1f"]},
+  boost: {name:"Speed pad", color:"#2aa7d8", fast:true, look:["arrows","#ffffff"]},
+  jump: {name:"Jump pad", color:"#8b4fd6", bounce:13, look:["border","#e6d0ff"]},
+  heal: {name:"Healing tile", color:"#f4f4f4", heal:3, look:["checker","#8fe0a8"]},
+  platform: {name:"Platform", color:"#8a93a6", moveAxis:"x", moveDist:4, moveSpeed:2, look:["planks","#5b6478"]},
+};
+$("#bPreset").onchange = e => {
+  const preset = BLOCK_PRESETS[e.target.value]; e.target.value = "";
+  if (!preset) return;
+  blockForm(preset);
+  $("#bBrush").value = preset.look[1];
+  pattern(preset.look[0]);
+};
+$("#bPattern").onchange = e => { const kind = e.target.value; e.target.value = ""; if (kind) pattern(kind); };
+["#bColor","#bGlow"].forEach(q => $(q).addEventListener("input", drawBlock));
+let painting = false, turning = null;
+function paintAt(e){
+  const r = bPaint.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left)/r.width*8), y = Math.floor((e.clientY - r.top)/r.height*8);
+  if (x < 0 || x > 7 || y < 0 || y > 7) return;
+  pixels ||= Array(64).fill($("#bColor").value);
+  pixels[y*8+x] = $("#bBrush").value;
+  drawBlock();
+}
+bPaint.onpointerdown = e => { painting = true; bPaint.setPointerCapture(e.pointerId); paintAt(e); };
+bPaint.onpointermove = e => { if (painting) paintAt(e); };
+bPaint.onpointerup = bPaint.onpointercancel = () => painting = false;
+bView.onpointerdown = e => { turning = {x:e.clientX, from:bAngle}; bView.setPointerCapture(e.pointerId); };
+bView.onpointermove = e => { if (turning){ bAngle = turning.from + (e.clientX - turning.x)*.012; drawBlock(); } };
+bView.onpointerup = bView.onpointercancel = () => turning = null;
+drawBlock();
+
 $("#addBlock").onclick = () => {
   const name = $("#bName").value.trim(), id = blockId(name);
   if (!id) return toast("Give the block a name (letters or numbers).","err");
   if (BASE.some(b => b.id === id)) return toast(`"${id}" is a built-in block. Pick another name.`,"err");
-  upsert(S.blocks, {id, name, color:$("#bColor").value, solid:$("#bSolid").checked, emissive:$("#bGlow").checked});
-  brush = id; renderLists(); draw(); save(); toast(`Block "${name}" saved.`);
+  const block = cleanBlock({...readBlock(), id, name});
+  if (block.texture && S.blocks.filter(b => b.texture && b.id !== id).length >= 16) return toast("A game can have 16 painted blocks. Use a plain color for this one.","err");
+  upsert(S.blocks, block);
+  brush = id; renderLists(); draw(); save(); toast(`Block "${name}" saved. Go to Map to place it.`);
 };
 $("#addMob").onclick = () => {
   const name = $("#mName").value.trim(), id = slugify(name);
@@ -781,7 +963,7 @@ BOOL.forEach(k => $("#"+k).addEventListener("change", e => { S[k] = e.target.che
 for (const a of ["x","y","z"]) $("#s"+a).addEventListener("change", e => { S.spawn[a] = num(e.target.value, S.spawn[a]); e.target.value = S.spawn[a]; draw(); save(); });
 
 /* ---------- mobs and thumbnail ---------- */
-$("#newMob").onclick = () => { $('[data-tab="mobs"]').click(); $("#mName").value = ""; setParts([]); $("#mName").focus(); };
+$("#newMob").onclick = () => { location.hash = "mobs"; showPage(); $("#mName").value = ""; setParts([]); $("#mName").focus(); };
 function showThumb(){
   const img = $("#thumb");
   img.hidden = !S.thumbnail; $("#thumbRemove").disabled = S.thumbnail === null;
@@ -813,6 +995,17 @@ $$("[data-tab]").forEach(b => b.onclick = () => {
   $$("[data-tab]").forEach(x => x.classList.toggle("on", x === b));
   $$(".tab").forEach(t => t.hidden = t.id !== "tab-" + b.dataset.tab);
 });
+/* ---------- pages ---------- */
+function showPage(){
+  const page = ["blocks","mobs"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "map";
+  $$("main > aside, main > .stage").forEach(x => x.hidden = page !== "map");
+  $$("main > .page").forEach(x => x.hidden = x.id !== "page-" + page);
+  $$("nav a").forEach(a => a.classList.toggle("on", a.dataset.page === page));
+  if (page === "blocks") drawBlock();
+  if (page === "mobs") drawMob();
+}
+addEventListener("hashchange", showPage);
+showPage();
 $("#up").onclick = () => setLayer(layer+1);
 $("#down").onclick = () => setLayer(layer-1);
 $("#layer").onchange = e => setLayer(e.target.value);
@@ -822,7 +1015,7 @@ $("#zin").onclick = () => zoom(1.25);
 $("#zout").onclick = () => zoom(.8);
 $("#fit").onclick = fit;
 addEventListener("keydown", e => {
-  if (e.target.matches("input,textarea,select")) return;
+  if (e.target.matches("input,textarea,select") || $(".stage").hidden) return;
   const k = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey){
     if (k === "z"){ e.preventDefault(); e.shiftKey ? step(redoStack,undoStack) : step(undoStack,redoStack); }
