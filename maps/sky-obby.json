@@ -1,0 +1,32 @@
+{
+  "title": "Sky Obby",
+  "mode": "parkour",
+  "voidWorld": true,
+  "skyColor": "#5ec2ff",
+  "spawnPoint": [0, 22, 0],
+  "killY": 5,
+  "allowBuilding": false,
+  "maxMobs": 0,
+  "jump": 11.5,
+  "edits": [
+    { "x": -1, "y": 20, "z": -1, "b": "grass" },
+    { "x": 0,  "y": 20, "z": -1, "b": "grass" },
+    { "x": 1,  "y": 20, "z": -1, "b": "grass" },
+    { "x": -1, "y": 20, "z": 0,  "b": "grass" },
+    { "x": 0,  "y": 20, "z": 0,  "b": "grass" },
+    { "x": 1,  "y": 20, "z": 0,  "b": "grass" },
+    { "x": -1, "y": 20, "z": 1,  "b": "grass" },
+    { "x": 0,  "y": 20, "z": 1,  "b": "grass" },
+    { "x": 1,  "y": 20, "z": 1,  "b": "grass" },
+
+    { "x": 0, "y": 20, "z": 4, "b": "stone" },
+    { "x": 0, "y": 21, "z": 7, "b": "stone" },
+    { "x": 0, "y": 21, "z": 10, "b": "wood" },
+    { "x": 0, "y": 21, "z": 11, "b": "wood" },
+    { "x": 0, "y": 21, "z": 12, "b": "wood" },
+
+    { "x": 0, "y": 22, "z": 15, "b": "gold" },
+    { "x": 1, "y": 22, "z": 15, "b": "gold" },
+    { "x": -1, "y": 22, "z": 15, "b": "gold" }
+  ]
+}
