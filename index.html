@@ -107,6 +107,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <button data-load="glow-tower">Load Glow Tower</button>
     <button data-load="timber-maze">Load Timber Maze</button>
     <button data-load="outpost-strike">Load Outpost Strike</button>
+    <button data-load="coin-factory">Load Coin Factory</button>
     <button id="import">Import JSON file</button>
     <button id="new">New empty map</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -178,6 +179,9 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <label class="check"><input type="checkbox" id="gunShotgun">Shotgun</label>
     <label class="check"><input type="checkbox" id="gunMarksman">Marksman (scope)</label>
     <label class="check"><input type="checkbox" id="respawnMobs">Defeated mobs come back after 5 s</label>
+    <h2>Idle game (needs app update)</h2>
+    <label class="check"><input type="checkbox" id="idle">Coin factory: tap to gather, buy machines, earn while away</label>
+    <p class="note">Machines stack on four plots in front of z = -3. Keep that area clear.</p>
     <h2>Chasing creature</h2>
     <label class="check"><input type="checkbox" id="chase">A creature hunts the player (needs app update)</label>
     <div class="row">
@@ -357,7 +361,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -396,7 +400,7 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
-    loadout:loadout(), respawnMobs:S.respawnMobs,
+    loadout:loadout(), respawnMobs:S.respawnMobs, idle:S.idle,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
@@ -410,7 +414,7 @@ function firestoreDoc(){
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
-    loadout:loadout(), respawnMobs:S.respawnMobs,
+    loadout:loadout(), respawnMobs:S.respawnMobs, idle:S.idle,
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -431,6 +435,7 @@ function load(data, fallbackSlug){
   if (c.goalBlock) n.goalBlock = blockId(c.goalBlock);
   for (const [id,key] of [["rifle","gunRifle"],["shotgun","gunShotgun"],["marksman","gunMarksman"]]) n[key] = Array.isArray(c.loadout) && c.loadout.includes(id);
   n.respawnMobs = c.respawnMobs === true;
+  n.idle = c.idle === true;
   if (c.chaser) { n.chase = true; n.chaseSpeed = num(c.chaser.speed, 3); n.chaseDelay = num(c.chaser.delay, 5); }
   n.mode = String(c.mode || n.mode);
   n.skyColor = hex(c.skyColor, n.skyColor);
@@ -937,7 +942,7 @@ mobView.onpointercancel = () => mobDrag = null;
 syncParts();
 
 /* ---------- settings form ---------- */
-const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase","gunRifle","gunShotgun","gunMarksman","respawnMobs"];
+const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase","gunRifle","gunShotgun","gunMarksman","respawnMobs","idle"];
 function syncForm(){
   TEXT.concat(NUM).forEach(k => $("#"+k).value = S[k]);
   BOOL.forEach(k => $("#"+k).checked = S[k]);
@@ -1119,10 +1124,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["loadout","respawnMobs","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["idle","loadout","respawnMobs","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, idle:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
