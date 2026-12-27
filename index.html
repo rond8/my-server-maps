@@ -88,6 +88,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     <button data-load="sky-obby">Load Sky Obby</button>
     <button data-load="glow-tower">Load Glow Tower</button>
     <button data-load="timber-maze">Load Timber Maze</button>
+    <button data-load="outpost-strike">Load Outpost Strike</button>
     <button id="import">Import JSON file</button>
     <button id="new">New empty map</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -156,6 +157,11 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     </div>
     <label>Goal block<select id="goalBlock"></select></label>
     <p class="note">Score: 25 per defeat, 50 per spell gem, 300 for winning and 2 per second left. A time limit of 0 means none.</p>
+    <h2>Shooter (needs app update)</h2>
+    <label class="check"><input type="checkbox" id="gunRifle">Rifle (automatic)</label>
+    <label class="check"><input type="checkbox" id="gunShotgun">Shotgun</label>
+    <label class="check"><input type="checkbox" id="gunMarksman">Marksman (scope)</label>
+    <label class="check"><input type="checkbox" id="respawnMobs">Defeated mobs come back after 5 s</label>
     <h2>Chasing creature</h2>
     <label class="check"><input type="checkbox" id="chase">A creature hunts the player (needs app update)</label>
     <div class="row">
@@ -206,6 +212,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
       <label>Damage<input type="number" id="mDamage" value="2" min="0"></label>
       <label>Size<input type="number" id="mSize" value="1" min="0.1" step="0.1"></label>
     </div>
+    <label>Shoots from (blocks, 0 = melee only)<input type="number" id="mRange" value="0" min="0" max="40"></label>
     <label class="check"><input type="checkbox" id="mHostile" checked>Hostile</label>
     <button id="addMob" class="primary">Save mob</button>
     <p class="note">Save a mob, pick it in the left list, then click the map to place it (up to 40). Erase removes it. "Max mobs" under Rules is only for the game's own mobs. Needs the updated app.</p>
@@ -253,7 +260,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -284,6 +291,7 @@ function edits(){
   return [...cells].map(([k,b]) => { const [x,y,z] = k.split(",").map(Number); return {x,y,z,b}; })
     .sort((a,c) => a.y-c.y || a.z-c.z || a.x-c.x);
 }
+const loadout = () => [["rifle",S.gunRifle],["shotgun",S.gunShotgun],["marksman",S.gunMarksman]].filter(g => g[1]).map(g => g[0]);
 function mapJson(){
   return {
     title:S.title, mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor,
@@ -291,6 +299,7 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
+    loadout:loadout(), respawnMobs:S.respawnMobs,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
@@ -304,6 +313,7 @@ function firestoreDoc(){
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
+    loadout:loadout(), respawnMobs:S.respawnMobs,
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -322,6 +332,8 @@ function load(data, fallbackSlug){
   for (const k of ["maxMobs","gravity","jump","killY","timeLimit","winTarget"]) n[k] = num(c[k], n[k]);
   if (["none","reach-goal","survive","defeat-mobs","collect-all"].includes(c.winCondition)) n.winCondition = c.winCondition;
   if (c.goalBlock) n.goalBlock = blockId(c.goalBlock);
+  for (const [id,key] of [["rifle","gunRifle"],["shotgun","gunShotgun"],["marksman","gunMarksman"]]) n[key] = Array.isArray(c.loadout) && c.loadout.includes(id);
+  n.respawnMobs = c.respawnMobs === true;
   if (c.chaser) { n.chase = true; n.chaseSpeed = num(c.chaser.speed, 3); n.chaseDelay = num(c.chaser.delay, 5); }
   n.mode = String(c.mode || n.mode);
   n.skyColor = hex(c.skyColor, n.skyColor);
@@ -332,7 +344,7 @@ function load(data, fallbackSlug){
     .map(b => ({id:blockId(b.id), name:String(b.name || b.id), color:hex(b.color,"#999999"), solid:b.solid !== false, emissive:!!b.emissive}));
   n.mobs = (Array.isArray(c.mobs) ? c.mobs : []).filter(m => m && slugify(m.id || m.name))
     .map(m => ({id:slugify(m.id || m.name), name:String(m.name || m.id), color:hex(m.color,"#999999"),
-      health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), hostile:!!m.hostile}));
+      health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), range:num(m.range,0), hostile:!!m.hostile}));
   n.mobSpawns = (Array.isArray(c.mobSpawns) ? c.mobSpawns : [])
     .filter(p => p && n.mobs.some(m => m.id === p.mob) && [p.x,p.y,p.z].every(Number.isFinite))
     .slice(0, MAX_SPAWNS).map(p => ({mob:p.mob, x:p.x, y:p.y, z:p.z}));
@@ -565,7 +577,7 @@ function renderLists(){
     el("div",{}, m.name, el("small",{textContent:`HP ${m.health} · speed ${m.speed} · dmg ${m.damage} · ${m.hostile?"hostile":"friendly"}`})),
     el("button",{textContent:"Edit", onclick:() => {
       $("#mName").value=m.name; $("#mColor").value=m.color; $("#mHealth").value=m.health; $("#mSpeed").value=m.speed;
-      $("#mDamage").value=m.damage; $("#mSize").value=m.size; $("#mHostile").checked=m.hostile;
+      $("#mDamage").value=m.damage; $("#mSize").value=m.size; $("#mHostile").checked=m.hostile; $("#mRange").value=m.range||0;
     }}),
     el("button",{textContent:"Delete", onclick:() => { S.mobs = S.mobs.filter(x => x !== m); S.mobSpawns = S.mobSpawns.filter(p => p.mob !== m.id); renderLists(); draw(); save(); }}))));
   renderCounts();
@@ -587,12 +599,12 @@ $("#addMob").onclick = () => {
   upsert(S.mobs, {id, name, color:$("#mColor").value,
     health:Math.max(1,num($("#mHealth").value,20)), speed:Math.max(0,num($("#mSpeed").value,2)),
     damage:Math.max(0,num($("#mDamage").value,0)), size:Math.max(.1,num($("#mSize").value,1)),
-    hostile:$("#mHostile").checked});
+    hostile:$("#mHostile").checked, range:Math.max(0,Math.min(40,num($("#mRange").value,0)))});
   mobBrush = id; setTool("mob"); renderLists(); save(); toast(`Mob "${name}" saved. Click the map to place it.`);
 };
 
 /* ---------- settings form ---------- */
-const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase"];
+const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase","gunRifle","gunShotgun","gunMarksman","respawnMobs"];
 function syncForm(){
   TEXT.concat(NUM).forEach(k => $("#"+k).value = S[k]);
   BOOL.forEach(k => $("#"+k).checked = S[k]);
@@ -763,10 +775,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["loadout","respawnMobs","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[]}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
@@ -798,7 +810,7 @@ try {
     if (!S.title.trim()) return toast("Enter a title.","err");
     if (S.winCondition === "reach-goal" && ![...cells.values()].includes(S.goalBlock))
       return toast(`Place at least one ${blockOf(S.goalBlock)?.name || S.goalBlock} block for players to reach.`,"err");
-    if (S.winCondition === "defeat-mobs" && !S.maxMobs && S.mobSpawns.length < S.winTarget)
+    if (S.winCondition === "defeat-mobs" && !S.maxMobs && S.mobSpawns.length < S.winTarget && !(S.respawnMobs && S.mobSpawns.length))
       return toast(`Place at least ${S.winTarget} mobs, or lower "Mobs to defeat".`,"err");
     const payload = firestoreDoc();
     if (S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
