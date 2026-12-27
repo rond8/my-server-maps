@@ -147,6 +147,13 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     </div>
     <label>Goal block<select id="goalBlock"></select></label>
     <p class="note">Score: 25 per defeat, 50 per spell gem, 300 for winning and 2 per second left. A time limit of 0 means none.</p>
+    <h2>Chasing creature</h2>
+    <label class="check"><input type="checkbox" id="chase">A creature hunts the player (needs app update)</label>
+    <div class="row">
+      <label>Speed<input type="number" id="chaseSpeed" step="0.5" min="0.5" max="10"></label>
+      <label>Wakes after (s)<input type="number" id="chaseDelay" step="1" min="0" max="60"></label>
+    </div>
+    <p class="note">It starts at the spawn point. Players move at speed 5, so keep it below that.</p>
     <h2>Physics</h2>
     <div class="row">
       <label>Gravity<input type="number" id="gravity" step="0.5"></label>
@@ -237,7 +244,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[]
 });
 let S = blank();
@@ -273,6 +280,7 @@ function mapJson(){
     spawnPoint:[S.spawn.x, S.spawn.y, S.spawn.z], killY:S.killY, allowBuilding:S.allowBuilding,
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
+    chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     blocks:S.blocks, mobs:S.mobs, edits:edits()
   };
 }
@@ -283,6 +291,7 @@ function firestoreDoc(){
     mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor, allowBuilding:S.allowBuilding,
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump, killY:S.killY,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
+    chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})),
     edits:edits()
   };
@@ -302,6 +311,7 @@ function load(data, fallbackSlug){
   for (const k of ["maxMobs","gravity","jump","killY","timeLimit","winTarget"]) n[k] = num(c[k], n[k]);
   if (["none","reach-goal","survive","defeat-mobs","collect-all"].includes(c.winCondition)) n.winCondition = c.winCondition;
   if (c.goalBlock) n.goalBlock = blockId(c.goalBlock);
+  if (c.chaser) { n.chase = true; n.chaseSpeed = num(c.chaser.speed, 3); n.chaseDelay = num(c.chaser.delay, 5); }
   n.mode = String(c.mode || n.mode);
   n.skyColor = hex(c.skyColor, n.skyColor);
   const p = c.spawnPoint;
@@ -540,7 +550,7 @@ $("#addMob").onclick = () => {
 };
 
 /* ---------- settings form ---------- */
-const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget"], BOOL = ["voidWorld","allowBuilding","inline"];
+const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase"];
 function syncForm(){
   TEXT.concat(NUM).forEach(k => $("#"+k).value = S[k]);
   BOOL.forEach(k => $("#"+k).checked = S[k]);
@@ -557,7 +567,7 @@ TEXT.forEach(k => $("#"+k).addEventListener("input", e => { S[k] = e.target.valu
 $("#slug").addEventListener("change", e => { S.slug = e.target.value = slugify(e.target.value); storeNote(); save(); });
 NUM.forEach(k => $("#"+k).addEventListener("change", e => {
   S[k] = num(e.target.value, S[k]);
-  const range = {gravity:[1,80], jump:[1,40], maxMobs:[0,60], timeLimit:[0,7200], winTarget:[1,1000]}[k];
+  const range = {gravity:[1,80], jump:[1,40], maxMobs:[0,60], timeLimit:[0,7200], winTarget:[1,1000], chaseSpeed:[0.5,10], chaseDelay:[0,60]}[k];
   if (range) S[k] = Math.max(range[0], Math.min(range[1], S[k]));
   if (k === "maxMobs") S[k] = Math.trunc(S[k]);
   e.target.value = S[k]; save();
@@ -684,7 +694,7 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
     same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold"}[k] ?? null)) === JSON.stringify(local[k]));
