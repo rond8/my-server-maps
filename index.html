@@ -181,7 +181,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     <label class="check"><input type="checkbox" id="bSolid" checked>Solid</label>
     <label class="check"><input type="checkbox" id="bGlow">Emits light</label>
     <button id="addBlock" class="primary">Save block</button>
-    <p class="note">Your game does not read custom blocks yet: they show as empty space until the app is updated.</p>
+    <p class="note">Custom blocks need the updated app files once. After that, new blocks arrive when you publish. A block that is not solid can be walked through.</p>
     <div id="blockList"></div>
   </div>
 
@@ -694,10 +694,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold"}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[]}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
@@ -727,8 +727,6 @@ try {
     S.slug = $("#slug").value = slugify(S.slug);
     if (!S.slug) return toast("Enter a slug, such as glow-tower.","err");
     if (!S.title.trim()) return toast("Enter a title.","err");
-    const custom = [...cells.values()].filter(id => !BASE.some(b => b.id === id)).length;
-    if (custom && !confirm(`${custom} custom blocks will show as empty space in the game. Publish anyway?`)) return;
     if (S.winCondition === "reach-goal" && ![...cells.values()].includes(S.goalBlock))
       return toast(`Place at least one ${blockOf(S.goalBlock)?.name || S.goalBlock} block for players to reach.`,"err");
     if (S.winCondition === "defeat-mobs" && !S.maxMobs) return toast('Set "Max mobs" above 0 so there are mobs to defeat.',"err");
