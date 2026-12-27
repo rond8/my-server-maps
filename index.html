@@ -175,10 +175,13 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <label>Goal block<select id="goalBlock"></select></label>
     <p class="note">Score: 25 per defeat, 50 per spell gem, 300 for winning and 2 per second left. A time limit of 0 means none.</p>
     <h2>Shooter (needs app update)</h2>
+    <p class="note">Ticked guns are carried from the start.</p>
     <label class="check"><input type="checkbox" id="gunRifle">Rifle (automatic)</label>
     <label class="check"><input type="checkbox" id="gunShotgun">Shotgun</label>
     <label class="check"><input type="checkbox" id="gunMarksman">Marksman (scope)</label>
     <label class="check"><input type="checkbox" id="respawnMobs">Defeated mobs come back after 5 s</label>
+    <label class="check"><input type="checkbox" id="hunt">Soldiers hunt, strafe and patrol</label>
+    <div id="pickupRow" hidden><p class="note" id="pickupNote"></p><button type="button" id="pickupClear">Remove gun pickups</button></div>
     <h2>Idle game (needs app update)</h2>
     <label class="check"><input type="checkbox" id="idle">Coin factory: tap to gather, buy machines, earn while away</label>
     <p class="note">Machines stack on four plots in front of z = -3. Keep that area clear.</p>
@@ -247,6 +250,9 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
       <option value="jump">Jump pad</option>
       <option value="heal">Healing tile</option>
       <option value="platform">Moving platform</option>
+      <option value="door">Automatic door</option>
+      <option value="stair">Stair</option>
+      <option value="lift">Elevator</option>
     </select></label>
     <label>Name<input id="bName" maxlength="32" placeholder="Lava brick"></label>
     <label>Base color<input type="color" id="bColor" value="#e0663c"></label>
@@ -257,6 +263,8 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <label class="check"><input type="checkbox" id="aDeadly">Deadly (send back to spawn)</label>
     <label class="check"><input type="checkbox" id="aSlow">Slows the player</label>
     <label class="check"><input type="checkbox" id="aFast">Speeds the player up</label>
+    <label class="check"><input type="checkbox" id="aStep">Stair (walk up it without jumping)</label>
+    <label class="check"><input type="checkbox" id="aDoor">Door (opens when someone comes close)</label>
     <div class="row">
       <label>Flame damage / sec<input type="number" id="aFlame" value="0" min="0" max="20"></label>
       <label>Heal / sec<input type="number" id="aHeal" value="0" min="0" max="20"></label>
@@ -271,6 +279,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <div class="row">
       <label>Distance (blocks, minus = other way)<input type="number" id="aDist" value="3" min="-12" max="12"></label>
       <label>Speed<input type="number" id="aSpeed" value="2" min="0.2" max="8" step="0.2"></label>
+      <label>Wait at each end (s)<input type="number" id="aPause" value="0" min="0" max="20"></label>
     </div>
     <button id="addBlock" class="primary">Save block</button>
     <p class="note">Save the block, then go to Map and paint with it. Publish when you are done. Moving blocks cannot be the goal or a checkpoint.</p>
@@ -361,7 +370,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -400,7 +409,7 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
-    loadout:loadout(), respawnMobs:S.respawnMobs, idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, idle:S.idle,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
@@ -414,7 +423,7 @@ function firestoreDoc(){
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
-    loadout:loadout(), respawnMobs:S.respawnMobs, idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), idle:S.idle,
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -435,6 +444,10 @@ function load(data, fallbackSlug){
   if (c.goalBlock) n.goalBlock = blockId(c.goalBlock);
   for (const [id,key] of [["rifle","gunRifle"],["shotgun","gunShotgun"],["marksman","gunMarksman"]]) n[key] = Array.isArray(c.loadout) && c.loadout.includes(id);
   n.respawnMobs = c.respawnMobs === true;
+  n.hunt = c.hunt === true;
+  n.pickups = (Array.isArray(c.pickups) ? c.pickups : []).slice(0, 24)
+    .map(k => ({gun:String(k?.gun), x:num(k?.x,0), y:num(k?.y,0), z:num(k?.z,0)}))
+    .filter(k => ["rifle","shotgun","marksman"].includes(k.gun));
   n.idle = c.idle === true;
   if (c.chaser) { n.chase = true; n.chaseSpeed = num(c.chaser.speed, 3); n.chaseDelay = num(c.chaser.delay, 5); }
   n.mode = String(c.mode || n.mode);
@@ -690,21 +703,21 @@ function upsert(list, item){
   i < 0 ? list.push(item) : list[i] = item;
 }
 /* ---------- block designer ---------- */
-const BLOCK_FLAGS = {aBreak:"breakable", aDeadly:"deadly", aSlow:"slow", aFast:"fast"};
+const BLOCK_FLAGS = {aBreak:"breakable", aDeadly:"deadly", aSlow:"slow", aFast:"fast", aStep:"step", aDoor:"door"};
 const BLOCK_NUMS = {aFlame:["flame",0,20], aHeal:["heal",0,20], aBounce:["bounce",0,30]};
 function cleanBlock(b){
   const out = {id:b.id, name:b.name, color:b.color, solid:b.solid !== false, emissive:!!b.emissive};
   for (const key of Object.values(BLOCK_FLAGS)) if (b[key] === true) out[key] = true;
   for (const [key,lo,hi] of Object.values(BLOCK_NUMS)) if (Number(b[key]) > 0) out[key] = clamp(Number(b[key]), lo, hi);
   if (["x","y","z"].includes(b.moveAxis)) Object.assign(out, {moveAxis:b.moveAxis,
-    moveDist:clamp(Number(b.moveDist) || 3, -12, 12), moveSpeed:clamp(Number(b.moveSpeed) || 2, .2, 8)});
+    moveDist:clamp(Number(b.moveDist) || 3, -12, 12), moveSpeed:clamp(Number(b.moveSpeed) || 2, .2, 8), movePause:clamp(Number(b.movePause) || 0, 0, 20)});
   if (/^[0-9a-f]{384}$/i.test(b.texture)) out.texture = b.texture;
   return out;
 }
 function describeBlock(b){
   return [b.solid ? "solid" : "walk through", b.emissive && "light", b.breakable && "destroyable", b.deadly && "deadly",
     b.flame && `flame ${b.flame}`, b.heal && `heal ${b.heal}`, b.slow && "slow", b.fast && "fast",
-    b.bounce && "bouncy", b.moveAxis && `moves ${b.moveAxis.toUpperCase()}`, b.texture && "painted"].filter(Boolean).join(" · ");
+    b.bounce && "bouncy", b.step && "stair", b.door && "door", b.moveAxis && `moves ${b.moveAxis.toUpperCase()}`, b.texture && "painted"].filter(Boolean).join(" · ");
 }
 let pixels = null; // 64 colors once painted, otherwise the block uses its base color
 const bView = $("#bView"), bCtx = bView.getContext("2d"), bPaint = $("#bPaint"), pCtx = bPaint.getContext("2d");
@@ -743,12 +756,13 @@ function blockForm(b){
   for (const [id,key] of Object.entries(BLOCK_FLAGS)) $("#"+id).checked = !!b[key];
   for (const [id,[key]] of Object.entries(BLOCK_NUMS)) $("#"+id).value = b[key] || 0;
   $("#aAxis").value = b.moveAxis || ""; $("#aDist").value = b.moveDist || 3; $("#aSpeed").value = b.moveSpeed || 2;
+  $("#aPause").value = b.movePause || 0;
   pixels = b.texture ? b.texture.match(/.{6}/g).map(c => "#"+c) : null;
   drawBlock();
 }
 function readBlock(){
   const b = {color:$("#bColor").value, solid:$("#bSolid").checked, emissive:$("#bGlow").checked,
-    moveAxis:$("#aAxis").value, moveDist:$("#aDist").value, moveSpeed:$("#aSpeed").value,
+    moveAxis:$("#aAxis").value, moveDist:$("#aDist").value, moveSpeed:$("#aSpeed").value, movePause:$("#aPause").value,
     texture:pixels ? pixels.map(c => c.slice(1)).join("") : ""};
   for (const [id,key] of Object.entries(BLOCK_FLAGS)) b[key] = $("#"+id).checked;
   for (const [id,[key]] of Object.entries(BLOCK_NUMS)) b[key] = Number($("#"+id).value);
@@ -776,6 +790,9 @@ const BLOCK_PRESETS = {
   jump: {name:"Jump pad", color:"#8b4fd6", bounce:13, look:["border","#e6d0ff"]},
   heal: {name:"Healing tile", color:"#f4f4f4", heal:3, look:["checker","#8fe0a8"]},
   platform: {name:"Platform", color:"#8a93a6", moveAxis:"x", moveDist:4, moveSpeed:2, look:["planks","#5b6478"]},
+  door: {name:"Door", color:"#4f5d6e", door:true, look:["border","#2f3945"]},
+  stair: {name:"Stair", color:"#8d8f94", step:true, look:["planks","#6b6d72"]},
+  lift: {name:"Elevator", color:"#c9a227", moveAxis:"y", moveDist:4, moveSpeed:1.5, movePause:3, look:["border","#6b5510"]},
 };
 $("#bPreset").onchange = e => {
   const preset = BLOCK_PRESETS[e.target.value]; e.target.value = "";
@@ -942,14 +959,19 @@ mobView.onpointercancel = () => mobDrag = null;
 syncParts();
 
 /* ---------- settings form ---------- */
-const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase","gunRifle","gunShotgun","gunMarksman","respawnMobs","idle"];
+const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget","chaseSpeed","chaseDelay"], BOOL = ["voidWorld","allowBuilding","inline","chase","gunRifle","gunShotgun","gunMarksman","respawnMobs","hunt","idle"];
 function syncForm(){
   TEXT.concat(NUM).forEach(k => $("#"+k).value = S[k]);
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote(); showThumb();
+  storeNote(); showThumb(); showPickups();
 }
+function showPickups(){
+  $("#pickupRow").hidden = !S.pickups.length;
+  $("#pickupNote").textContent = `This map hides guns to collect: ${S.pickups.map(k => `${k.gun} at ${k.x}, ${k.y}, ${k.z}`).join("; ")}.`;
+}
+$("#pickupClear").onclick = () => { S.pickups = []; showPickups(); save(); };
 function storeNote(){
   $("#storeNote").textContent = S.inline
     ? `Publishing sends settings and blocks together. No JSON file needed. Limit ${MAX_INLINE} blocks.`
@@ -1124,10 +1146,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["idle","loadout","respawnMobs","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, idle:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
