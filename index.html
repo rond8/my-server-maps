@@ -132,6 +132,20 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     <label>Sky color<input type="color" id="skyColor"></label>
     <label class="check"><input type="checkbox" id="voidWorld">Void world</label>
     <label class="check"><input type="checkbox" id="allowBuilding">Allow building</label>
+    <h2>Winning and scoring</h2>
+    <label>Win by<select id="winCondition">
+      <option value="none">Nothing (free play)</option>
+      <option value="reach-goal">Reaching the goal block (needs app update)</option>
+      <option value="survive">Surviving until time runs out</option>
+      <option value="defeat-mobs">Defeating mobs</option>
+      <option value="collect-all">Collecting all spell gems</option>
+    </select></label>
+    <div class="row">
+      <label>Time limit (s)<input type="number" id="timeLimit" step="10" min="0" max="7200"></label>
+      <label>Mobs to defeat<input type="number" id="winTarget" step="1" min="1"></label>
+    </div>
+    <label>Goal block<select id="goalBlock"></select></label>
+    <p class="note">Score: 25 per defeat, 50 per spell gem, 300 for winning and 2 per second left. A time limit of 0 means none.</p>
     <h2>Physics</h2>
     <div class="row">
       <label>Gravity<input type="number" id="gravity" step="0.5"></label>
@@ -222,7 +236,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[]
 });
 let S = blank();
@@ -257,6 +271,7 @@ function mapJson(){
     title:S.title, mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor,
     spawnPoint:[S.spawn.x, S.spawn.y, S.spawn.z], killY:S.killY, allowBuilding:S.allowBuilding,
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
+    winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     blocks:S.blocks, mobs:S.mobs, edits:edits()
   };
 }
@@ -266,6 +281,7 @@ function firestoreDoc(){
   if (S.inline) d.config = {
     mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor, allowBuilding:S.allowBuilding,
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump, killY:S.killY,
+    winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})),
     edits:edits()
   };
@@ -282,7 +298,9 @@ function load(data, fallbackSlug){
   n.slug = slugify(data.slug || fallbackSlug || n.title);
   n.genre = String(data.genre || (c.mode === "parkour" ? "obby" : c.mode || "adventure"));
   for (const k of ["voidWorld","allowBuilding"]) if (k in c) n[k] = !!c[k];
-  for (const k of ["maxMobs","gravity","jump","killY"]) n[k] = num(c[k], n[k]);
+  for (const k of ["maxMobs","gravity","jump","killY","timeLimit","winTarget"]) n[k] = num(c[k], n[k]);
+  if (["none","reach-goal","survive","defeat-mobs","collect-all"].includes(c.winCondition)) n.winCondition = c.winCondition;
+  if (c.goalBlock) n.goalBlock = blockId(c.goalBlock);
   n.mode = String(c.mode || n.mode);
   n.skyColor = hex(c.skyColor, n.skyColor);
   const p = c.spawnPoint;
@@ -469,6 +487,8 @@ function renderCounts(){
   $$("#palette small").forEach(s => s.textContent = counts[s.dataset.id] || 0);
 }
 function renderLists(){
+  $("#goalBlock").replaceChildren(...allBlocks().map(b => el("option",{value:b.id, textContent:b.name})));
+  $("#goalBlock").value = S.goalBlock;
   $("#palette").replaceChildren(...allBlocks().map(b => {
     const count = el("small");
     count.dataset.id = b.id;
@@ -519,7 +539,7 @@ $("#addMob").onclick = () => {
 };
 
 /* ---------- settings form ---------- */
-const TEXT = ["title","slug","genre","mode","skyColor"], NUM = ["gravity","jump","killY","maxMobs"], BOOL = ["voidWorld","allowBuilding","inline"];
+const TEXT = ["title","slug","genre","mode","skyColor","winCondition","goalBlock"], NUM = ["gravity","jump","killY","maxMobs","timeLimit","winTarget"], BOOL = ["voidWorld","allowBuilding","inline"];
 function syncForm(){
   TEXT.concat(NUM).forEach(k => $("#"+k).value = S[k]);
   BOOL.forEach(k => $("#"+k).checked = S[k]);
@@ -536,7 +556,7 @@ TEXT.forEach(k => $("#"+k).addEventListener("input", e => { S[k] = e.target.valu
 $("#slug").addEventListener("change", e => { S.slug = e.target.value = slugify(e.target.value); storeNote(); save(); });
 NUM.forEach(k => $("#"+k).addEventListener("change", e => {
   S[k] = num(e.target.value, S[k]);
-  const range = {gravity:[1,80], jump:[1,40], maxMobs:[0,60]}[k];
+  const range = {gravity:[1,80], jump:[1,40], maxMobs:[0,60], timeLimit:[0,7200], winTarget:[1,1000]}[k];
   if (range) S[k] = Math.max(range[0], Math.min(range[1], S[k]));
   if (k === "maxMobs") S[k] = Math.trunc(S[k]);
   e.target.value = S[k]; save();
@@ -663,10 +683,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? (k === "gravity" ? 22 : null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold"}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
@@ -698,6 +718,9 @@ try {
     if (!S.title.trim()) return toast("Enter a title.","err");
     const custom = [...cells.values()].filter(id => !BASE.some(b => b.id === id)).length;
     if (custom && !confirm(`${custom} custom blocks will show as empty space in the game. Publish anyway?`)) return;
+    if (S.winCondition === "reach-goal" && ![...cells.values()].includes(S.goalBlock))
+      return toast(`Place at least one ${blockOf(S.goalBlock)?.name || S.goalBlock} block for players to reach.`,"err");
+    if (S.winCondition === "defeat-mobs" && !S.maxMobs) return toast('Set "Max mobs" above 0 so there are mobs to defeat.',"err");
     const payload = firestoreDoc();
     if (S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
       return toast("Too large to store in Firestore. Turn off the toggle and upload the JSON file instead.","err");
