@@ -80,6 +80,9 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
 <aside>
   <h2>Blocks</h2>
   <div id="palette" class="stack"></div>
+  <h2>Mobs</h2>
+  <div id="mobPalette" class="stack"></div>
+  <button id="newMob" class="primary" style="width:100%;margin-top:5px">+ Add mob</button>
   <h2>Open</h2>
   <div class="stack">
     <button data-load="sky-obby">Load Sky Obby</button>
@@ -126,6 +129,12 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
   </div>
 
   <div class="tab" id="tab-rules">
+    <h2>Thumbnail</h2>
+    <img id="thumb" alt="Game thumbnail" hidden style="width:100%;border-radius:8px;margin-bottom:6px">
+    <div class="row"><button id="thumbPick">Upload image</button><button id="thumbRemove">Remove</button></div>
+    <input type="file" id="thumbFile" accept="image/*" hidden>
+    <p class="note" id="thumbNote"></p>
+    <h2>Game</h2>
     <label>Genre<input id="genre" list="genres" maxlength="40"></label>
     <datalist id="genres"><option>obby</option><option>adventure</option><option>survival</option><option>creative</option><option>pvp</option></datalist>
     <label>Mode<input id="mode" list="modes" maxlength="40"></label>
@@ -199,7 +208,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b1012;border:1px sol
     </div>
     <label class="check"><input type="checkbox" id="mHostile" checked>Hostile</label>
     <button id="addMob" class="primary">Save mob</button>
-    <p class="note">Your game does not read custom mobs yet. "Max mobs" under Rules limits the game's own mobs.</p>
+    <p class="note">Save a mob, pick it in the left list, then click the map to place it (up to 40). Erase removes it. "Max mobs" under Rules is only for the game's own mobs. Needs the updated app.</p>
     <div id="mobList"></div>
   </div>
 
@@ -245,11 +254,12 @@ const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
   maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
-  blocks:[], mobs:[]
+  blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
 let cells = new Map();           // "x,y,z" -> block id
-let layer = 20, tool = "paint", brush = "moss";
+let layer = 20, tool = "paint", brush = "moss", mobBrush = "";
+const MAX_SPAWNS = 40;
 let undoStack = [], redoStack = [];
 
 const allBlocks = () => [...BASE, ...S.blocks];
@@ -281,18 +291,19 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
-    blocks:S.blocks, mobs:S.mobs, edits:edits()
+    blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
 function firestoreDoc(){
   const d = {title:S.title.trim(), slug:S.slug, genre:S.genre.trim(), isPublished:true};
+  if (S.thumbnail) d.thumbnail = S.thumbnail;
   // The game uses `config` when present and only fetches editsUrl when there is none.
   if (S.inline) d.config = {
     mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor, allowBuilding:S.allowBuilding,
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump, killY:S.killY,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
-    spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})),
+    spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -322,6 +333,10 @@ function load(data, fallbackSlug){
   n.mobs = (Array.isArray(c.mobs) ? c.mobs : []).filter(m => m && slugify(m.id || m.name))
     .map(m => ({id:slugify(m.id || m.name), name:String(m.name || m.id), color:hex(m.color,"#999999"),
       health:num(m.health,20), speed:num(m.speed,2), damage:num(m.damage,0), size:num(m.size,1), hostile:!!m.hostile}));
+  n.mobSpawns = (Array.isArray(c.mobSpawns) ? c.mobSpawns : [])
+    .filter(p => p && n.mobs.some(m => m.id === p.mob) && [p.x,p.y,p.z].every(Number.isFinite))
+    .slice(0, MAX_SPAWNS).map(p => ({mob:p.mob, x:p.x, y:p.y, z:p.z}));
+  if (typeof data.thumbnail === "string" && /^(data:image\/|https:\/\/)/.test(data.thumbnail)) n.thumbnail = data.thumbnail;
   const list = Array.isArray(source) ? source : [];
   let outside = 0;
   if (list.length > MAX_BLOCKS) throw new Error("Map is too large for this editor.");
@@ -345,7 +360,7 @@ let saveTimer;
 function save(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(DRAFT, JSON.stringify({...mapJson(), slug:S.slug, genre:S.genre, _inline:S.inline, _layer:layer})); } catch {}
+    try { localStorage.setItem(DRAFT, JSON.stringify({...mapJson(), slug:S.slug, genre:S.genre, thumbnail:S.thumbnail, _inline:S.inline, _layer:layer})); } catch {}
   }, 300);
 }
 
@@ -389,6 +404,14 @@ function paintCanvas(){
   for (let px = ((ox%s)+s)%s; px <= w; px += s){ g.strokeStyle = "#ffffff14"; g.beginPath(); g.moveTo(Math.round(px)+.5,0); g.lineTo(Math.round(px)+.5,h); g.stroke(); }
   for (let py = ((oz%s)+s)%s; py <= h; py += s){ g.strokeStyle = "#ffffff14"; g.beginPath(); g.moveTo(0,Math.round(py)+.5); g.lineTo(w,Math.round(py)+.5); g.stroke(); }
   g.strokeStyle = "#7ee0a166"; g.strokeRect(ox,oz,s,s);  // origin
+  for (const p of S.mobSpawns){
+    if (Math.floor(p.y)-1 !== layer) continue;
+    const def = S.mobs.find(m => m.id === p.mob), [mx,mz] = toScreen(p.x, p.z);
+    g.fillStyle = def?.color || "#999"; g.strokeStyle = def?.hostile ? "#ff7b72" : "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(mx, mz, s*.38, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#000"; g.font = `bold ${Math.round(s*.45)}px system-ui`; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText((def?.name || "?")[0].toUpperCase(), mx, mz);
+  }
   const [sx,sz] = toScreen(S.spawn.x, S.spawn.z);
   g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 2;
   g.globalAlpha = Math.abs(S.spawn.y - layer) <= 2 ? 1 : .4;
@@ -433,7 +456,19 @@ function step(from, to){
   for (const [k,id] of s){ inverse.set(k, cells.get(k) ?? null); id === null ? cells.delete(k) : cells.set(k,id); }
   to.push(inverse); draw(); save();
 }
-function apply(c, kind){ setCell(`${c.x},${layer},${c.z}`, kind === "erase" ? null : brush); }
+const spawnAt = c => p => Math.floor(p.x) === c.x && Math.floor(p.z) === c.z && Math.floor(p.y)-1 === layer;
+function apply(c, kind){
+  if (kind === "erase"){ const here = spawnAt(c); if (S.mobSpawns.some(here)){ S.mobSpawns = S.mobSpawns.filter(p => !here(p)); save(); } }
+  setCell(`${c.x},${layer},${c.z}`, kind === "erase" ? null : brush);
+}
+function placeMob(c){
+  if (!S.mobs.some(m => m.id === mobBrush)) return toast("Pick a mob in the left list first.","warn");
+  const rest = S.mobSpawns.filter(p => !spawnAt(c)(p));
+  if (rest.length >= MAX_SPAWNS) return toast(`A map can have ${MAX_SPAWNS} mobs.`,"warn");
+  if (!cells.has(`${c.x},${layer},${c.z}`)) toast("There is no block under this mob, so it will float.","warn");
+  S.mobSpawns = [...rest, {mob:mobBrush, x:c.x+.5, y:layer+1, z:c.z+.5}];
+  draw(); save();
+}
 function line(a, b, kind){
   const n = Math.max(Math.abs(b.x-a.x), Math.abs(b.z-a.z), 1);
   for (let i = 0; i <= n; i++) apply({x:Math.round(a.x+(b.x-a.x)*i/n), z:Math.round(a.z+(b.z-a.z)*i/n)}, kind);
@@ -443,6 +478,7 @@ cv.addEventListener("pointerdown", e => {
   cv.setPointerCapture(e.pointerId);
   const c = toCell(e);
   const kind = (e.button !== 0 || tool === "pan") ? "pan" : tool;
+  if (kind === "mob") return placeMob(c);
   if (kind === "spawn"){ S.spawn = {x:c.x+.5, y:layer+1, z:c.z+.5}; syncForm(); draw(); save(); return; }
   drag = {kind, a:c, b:c, px:e.clientX, pz:e.clientY, id:e.pointerId};
   if (kind === "paint" || kind === "erase"){ stroke = new Map(); apply(c, kind); }
@@ -484,7 +520,10 @@ function setLayer(v){
   if (drag) return;
   layer = Math.max(0, Math.min(HEIGHT-1, Math.trunc(num(v, layer)))); $("#layer").value = layer; draw(); save();
 }
-function setTool(t){ tool = t; $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); }
+function setTool(t){
+  tool = t; $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
+  if (t !== "mob") $$("#mobPalette button").forEach(b => b.classList.remove("on"));
+}
 
 /* ---------- panels ---------- */
 function el(tag, props={}, ...kids){
@@ -507,6 +546,9 @@ function renderLists(){
       {className:"pal" + (b.id === brush ? " on" : ""), title:b.hint || "", onclick:() => { brush = b.id; if (tool !== "rect") setTool("paint"); renderLists(); }},
       swatch(b.color,"i"), b.name, count);
   }));
+  $("#mobPalette").replaceChildren(...S.mobs.map(m => el("button",
+    {className:"pal" + (tool === "mob" && m.id === mobBrush ? " on" : ""), onclick:() => { mobBrush = m.id; setTool("mob"); renderLists(); }},
+    swatch(m.color,"i"), m.name)));
   $("#blockList").replaceChildren(...S.blocks.map(b => el("div",{className:"card"},
     swatch(b.color),
     el("div",{}, b.name, el("small",{textContent:`${b.id} · ${b.solid?"solid":"passable"}${b.emissive?" · light":""}`})),
@@ -525,7 +567,7 @@ function renderLists(){
       $("#mName").value=m.name; $("#mColor").value=m.color; $("#mHealth").value=m.health; $("#mSpeed").value=m.speed;
       $("#mDamage").value=m.damage; $("#mSize").value=m.size; $("#mHostile").checked=m.hostile;
     }}),
-    el("button",{textContent:"Delete", onclick:() => { S.mobs = S.mobs.filter(x => x !== m); renderLists(); save(); }}))));
+    el("button",{textContent:"Delete", onclick:() => { S.mobs = S.mobs.filter(x => x !== m); S.mobSpawns = S.mobSpawns.filter(p => p.mob !== m.id); renderLists(); draw(); save(); }}))));
   renderCounts();
 }
 function upsert(list, item){
@@ -546,7 +588,7 @@ $("#addMob").onclick = () => {
     health:Math.max(1,num($("#mHealth").value,20)), speed:Math.max(0,num($("#mSpeed").value,2)),
     damage:Math.max(0,num($("#mDamage").value,0)), size:Math.max(.1,num($("#mSize").value,1)),
     hostile:$("#mHostile").checked});
-  renderLists(); save(); toast(`Mob "${name}" saved.`);
+  mobBrush = id; setTool("mob"); renderLists(); save(); toast(`Mob "${name}" saved. Click the map to place it.`);
 };
 
 /* ---------- settings form ---------- */
@@ -556,7 +598,7 @@ function syncForm(){
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote();
+  storeNote(); showThumb();
 }
 function storeNote(){
   $("#storeNote").textContent = S.inline
@@ -574,6 +616,33 @@ NUM.forEach(k => $("#"+k).addEventListener("change", e => {
 }));
 BOOL.forEach(k => $("#"+k).addEventListener("change", e => { S[k] = e.target.checked; storeNote(); save(); }));
 for (const a of ["x","y","z"]) $("#s"+a).addEventListener("change", e => { S.spawn[a] = num(e.target.value, S.spawn[a]); e.target.value = S.spawn[a]; draw(); save(); });
+
+/* ---------- mobs and thumbnail ---------- */
+$("#newMob").onclick = () => { $('[data-tab="mobs"]').click(); $("#mName").value = ""; $("#mName").focus(); };
+function showThumb(){
+  const img = $("#thumb");
+  img.hidden = !S.thumbnail; $("#thumbRemove").disabled = S.thumbnail === null;
+  if (S.thumbnail) img.src = S.thumbnail;
+  $("#thumbNote").textContent = S.thumbnail ? "Publish to show it in the game."
+    : S.thumbnail === null ? "Publishing will remove the thumbnail from this game."
+    : "No new image. Publishing keeps whatever the game already has.";
+}
+$("#thumbPick").onclick = () => $("#thumbFile").click();
+$("#thumbRemove").onclick = () => { S.thumbnail = null; showThumb(); save(); };
+$("#thumbFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try {
+    const pic = await createImageBitmap(f);
+    const c = el("canvas",{width:480, height:270}), x = c.getContext("2d");
+    const scale = Math.max(480/pic.width, 270/pic.height);      // fill 16:9, crop the rest
+    x.fillStyle = "#000"; x.fillRect(0,0,480,270);
+    x.drawImage(pic, (480-pic.width*scale)/2, (270-pic.height*scale)/2, pic.width*scale, pic.height*scale);
+    let url, q = .85;
+    do { url = c.toDataURL("image/jpeg", q); q -= .1; } while (url.length > 150000 && q > .3);
+    S.thumbnail = url; showThumb(); save();
+  } catch { toast("That file could not be read as an image. Try a PNG or JPG.","err"); }
+};
 
 /* ---------- toolbar, files ---------- */
 $$("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
@@ -694,10 +763,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[]}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[]}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
@@ -729,7 +798,8 @@ try {
     if (!S.title.trim()) return toast("Enter a title.","err");
     if (S.winCondition === "reach-goal" && ![...cells.values()].includes(S.goalBlock))
       return toast(`Place at least one ${blockOf(S.goalBlock)?.name || S.goalBlock} block for players to reach.`,"err");
-    if (S.winCondition === "defeat-mobs" && !S.maxMobs) return toast('Set "Max mobs" above 0 so there are mobs to defeat.',"err");
+    if (S.winCondition === "defeat-mobs" && !S.maxMobs && S.mobSpawns.length < S.winTarget)
+      return toast(`Place at least ${S.winTarget} mobs, or lower "Mobs to defeat".`,"err");
     const payload = firestoreDoc();
     if (S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
       return toast("Too large to store in Firestore. Turn off the toggle and upload the JSON file instead.","err");
@@ -739,7 +809,7 @@ try {
     try {
       if (!S.inline && !(await checkHostedFile(payload))) return;
       // merge:true keeps old fields, so remove the storage field not in use
-      const data = {...payload, edits:F.deleteField(), [S.inline ? "editsUrl" : "config"]: F.deleteField()};
+      const data = {...payload, ...(S.thumbnail === null ? {thumbnail:F.deleteField()} : {}), edits:F.deleteField(), [S.inline ? "editsUrl" : "config"]: F.deleteField()};
       slow = setTimeout(() => toast("Still waiting for Firestore. Check your connection.","warn"), 12000);
       await F.setDoc(F.doc(db, "serverGames", payload.slug), data, {merge:true});
       toast(`Published to serverGames/${payload.slug}!`);
