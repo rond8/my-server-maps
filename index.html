@@ -87,6 +87,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <a href="#map" data-page="map">Map</a>
     <a href="#blocks" data-page="blocks">Block designer</a>
     <a href="#mobs" data-page="mobs">Mob designer</a>
+    <a href="#games" data-page="games">My games</a>
   </nav>
   <span class="grow"></span>
   <span id="who">Not signed in</span>
@@ -101,10 +102,6 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
   <h2>Mobs</h2>
   <div id="mobPalette" class="stack"></div>
   <button id="newMob" class="primary" style="width:100%;margin-top:5px">+ Add mob</button>
-  <h2>Published games</h2>
-  <p class="note" id="editNote">Sign in, then press Show my games to edit one.</p>
-  <button id="listGames" disabled style="width:100%">Show my games</button>
-  <div id="gameList" class="stack"></div>
   <h2>Open</h2>
   <div class="stack">
     <button data-load="sky-obby">Load Sky Obby</button>
@@ -338,6 +335,14 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <button id="addMob" class="primary">Save mob</button>
     <p class="note">Save a mob, pick it in the left list, then click the map to place it (up to 40). Erase removes it. "Max mobs" under Rules is only for the game's own mobs. Needs the updated app.</p>
     <div id="mobList"></div>
+  </div>
+</section>
+<section class="page" id="page-games" hidden>
+  <div>
+    <h2>Published games</h2>
+    <p class="note" id="editNote">Sign in to see and edit your games.</p>
+    <button id="listGames" disabled>Refresh list</button>
+    <div id="gameList" class="stack" style="margin-top:8px"></div>
   </div>
 </section>
 </main>
@@ -1028,7 +1033,7 @@ $$("[data-tab]").forEach(b => b.onclick = () => {
 });
 /* ---------- pages ---------- */
 function showPage(){
-  const page = ["blocks","mobs"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "map";
+  const page = ["blocks","mobs","games"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "map";
   $$("main > aside, main > .stage").forEach(x => x.hidden = page !== "map");
   $$("main > .page").forEach(x => x.hidden = x.id !== "page-" + page);
   $$("nav a").forEach(a => a.classList.toggle("on", a.dataset.page === page));
@@ -1064,7 +1069,7 @@ function showEditing(){
   $("#publish").textContent = on ? "Update released game" : "Publish to Firebase";
   $("#editNote").textContent = on
     ? `Editing serverGames/${editing.id}${editing.hidden ? " (hidden from players)" : ""}. Publishing updates it. A new slug makes a copy instead.`
-    : "Sign in, then press Show my games to edit one.";
+    : "Press Edit on a game to change it.";
 }
 const discardOk = () => !cells.size || confirm("Replace the map in the editor? Unexported block changes will be lost.");
 $("#new").onclick = () => { if (discardOk()){ editing = null; load({}, "new-game"); } };
@@ -1180,6 +1185,7 @@ try {
     $("#who").title = u?.email || "";
     $("#auth").textContent = u ? "Sign out" : "Sign in with Google";
     showRules();
+    listIfOpen();
   });
   $("#auth").onclick = async () => {
     try { user ? await A.signOut(auth) : await A.signInWithPopup(auth, provider); }
@@ -1205,10 +1211,11 @@ try {
     editing = {id, slug:slugify(id), hidden:data.isPublished === false};
     load({...data, slug:id, config}, id);
     S.inline = true; syncForm(); save(); // the update goes into the game's own record, whatever it linked to before
+    location.hash = "map";
     toast(`Opened ${S.title}. Make your changes, then press Update released game.`);
   }
   async function listGames(){
-    if (!user) return toast("Sign in with Google to see your games.","err");
+    if (!user){ $("#gameList").replaceChildren(); return; }
     const button = $("#listGames");
     button.disabled = true;
     try {
@@ -1235,6 +1242,8 @@ try {
     } finally { button.disabled = false; }
   }
   $("#listGames").onclick = listGames;
+  function listIfOpen(){ if (location.hash === "#games") listGames(); }
+  addEventListener("hashchange", listIfOpen);
   $("#publish").onclick = async () => {
     if (!user) return toast("Sign in with Google before publishing.","err");
     S.slug = $("#slug").value = slugify(S.slug);
