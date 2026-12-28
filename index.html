@@ -183,6 +183,11 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <label class="check"><input type="checkbox" id="respawnMobs">Defeated mobs come back after 5 s</label>
     <label class="check"><input type="checkbox" id="hunt">Soldiers hunt, strafe and patrol</label>
     <div id="pickupRow" hidden><p class="note" id="pickupNote"></p><button type="button" id="pickupClear">Remove gun pickups</button></div>
+    <h2>Classic items (needs app update)</h2>
+    <p class="note">What players start with, taken from classic mode. Food restores health. Charms and spell paper are left out because they do nothing in server games.</p>
+    <details><summary>Weapons</summary><div id="kitWeapons"></div></details>
+    <details><summary>Food, ammo and saplings</summary><div id="kitItems"></div></details>
+    <details><summary>Blocks to build with</summary><p class="note">Choosing any also turns on Allow building.</p><div id="kitBlocks"></div></details>
     <h2>Idle game (needs app update)</h2>
     <label class="check"><input type="checkbox" id="idle">Coin factory: tap to gather, buy machines, earn while away</label>
     <p class="note">Machines stack on four plots in front of z = -3. Keep that area clear.</p>
@@ -369,8 +374,26 @@ const BASE = [
   {id:"slate", name:"Slate", color:"#6d6a8a", solid:true, emissive:false},
   {id:"timber", name:"Timber", color:"#d99a4e", solid:true, emissive:false},
   {id:"glow", name:"Glow", color:"#ffd23f", solid:true, emissive:true},
-  {id:"gold", name:"Gold", color:"#f2b21f", solid:true, emissive:false, hint:"Checkpoint in parkour and void games"}
+  {id:"gold", name:"Gold", color:"#f2b21f", solid:true, emissive:false, hint:"Checkpoint in parkour and void games"},
+  {id:"gravel", name:"Gravel", color:"#8d8880", solid:true, emissive:false},
+  {id:"sand", name:"Sand", color:"#e3cd8b", solid:true, emissive:false},
+  {id:"sandstone", name:"Sandstone", color:"#c7a565", solid:true, emissive:false},
+  {id:"snow", name:"Snow", color:"#eef4fb", solid:true, emissive:false},
+  {id:"door", name:"Door", color:"#b9793f", solid:true, emissive:false, hint:"Opens when a player comes close. Stack two. (needs app update)"}
 ];
+// Classic-mode things a game can hand to players, by the names and ids the game uses.
+const KIT_WEAPONS = ["Sword","Dual Arnis","Kampilan","K'filan","Lam-ang's Kampilan","Sumarbrander","Hofud","Juru Pakal",
+  "Bow","Sibat","Mjolnir","Pistol","Rifle","Shotgun","Sniper","Machine Gun","Wand","Balete Wand","Laevateinn"];
+const KIT_ITEMS = [["berries","Berries"],["apple","Apple"],["banana","Banana"],["mango","Mango"],["cooked_meat","Cooked Meat"],
+  ["arrows","Arrows"],["bullets","Bullets"],["sapling","Sapling"]];
+const KIT_BLOCKS = BASE.map(b => [b.id, b.name]);
+const cleanKit = k => ({
+  weapons:(Array.isArray(k?.weapons) ? k.weapons : []).filter(n => KIT_WEAPONS.includes(n)),
+  items:kitCounts(k?.items, KIT_ITEMS), blocks:kitCounts(k?.blocks, KIT_BLOCKS)
+});
+const kitCounts = (list, known) => (Array.isArray(list) ? list : [])
+  .filter(i => known.some(([id]) => id === i?.id))
+  .map(i => ({id:i.id, n:Math.max(1, Math.min(999, Math.round(Number(i.n) || 1)))}));
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -379,7 +402,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -418,7 +441,7 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, idle:S.idle,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
@@ -432,7 +455,7 @@ function firestoreDoc(){
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), idle:S.idle,
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -458,6 +481,7 @@ function load(data, fallbackSlug){
     .map(k => ({gun:String(k?.gun), x:num(k?.x,0), y:num(k?.y,0), z:num(k?.z,0)}))
     .filter(k => ["rifle","shotgun","marksman"].includes(k.gun));
   n.idle = c.idle === true;
+  n.kit = cleanKit(c.kit);
   if (c.chaser) { n.chase = true; n.chaseSpeed = num(c.chaser.speed, 3); n.chaseDelay = num(c.chaser.delay, 5); }
   n.mode = String(c.mode || n.mode);
   n.skyColor = hex(c.skyColor, n.skyColor);
@@ -974,7 +998,26 @@ function syncForm(){
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote(); showThumb(); showPickups(); showEditing();
+  storeNote(); showThumb(); showPickups(); showKit(); showEditing();
+}
+function showKit(){
+  $("#kitWeapons").replaceChildren(...KIT_WEAPONS.map(name => {
+    const box = el("input",{type:"checkbox", checked:S.kit.weapons.includes(name), onchange:() => {
+      S.kit.weapons = KIT_WEAPONS.filter(n => n === name ? box.checked : S.kit.weapons.includes(n)); save();
+    }});
+    return el("label",{className:"check"}, box, name);
+  }));
+  for (const [host, key, known] of [["#kitItems","items",KIT_ITEMS], ["#kitBlocks","blocks",KIT_BLOCKS]])
+    $(host).replaceChildren(...known.map(([id,name]) => {
+      const input = el("input",{type:"number", min:0, max:999, step:1, value:S.kit[key].find(i => i.id === id)?.n || 0, onchange:() => {
+        const n = Math.max(0, Math.min(999, Math.round(num(input.value, 0))));
+        input.value = n;
+        S.kit[key] = S.kit[key].filter(i => i.id !== id).concat(n ? [{id, n}] : []);
+        if (key === "blocks" && n) S.allowBuilding = $("#allowBuilding").checked = true;
+        save();
+      }});
+      return el("label",{}, name, input);
+    }));
 }
 function showPickups(){
   $("#pickupRow").hidden = !S.pickups.length;
@@ -1112,6 +1155,16 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
+    // play counts: any signed-in player may add exactly one play
+    match /gameStats/{slug} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['plays'])
+        && request.resource.data.plays == 1;
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plays'])
+        && request.resource.data.plays == resource.data.plays + 1;
+    }
     // used by the game: player profiles and leaderboards
     match /users/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
@@ -1164,10 +1217,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, idle:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
@@ -1220,12 +1273,16 @@ try {
     button.disabled = true;
     try {
       const snap = await F.getDocs(F.collection(db, "serverGames"));
+      let plays = null;
+      try { plays = Object.fromEntries((await F.getDocs(F.collection(db, "gameStats"))).docs.map(d => [d.id, d.data().plays || 0])); }
+      catch {} // the Security tab's rules have not been pasted yet
       const games = snap.docs.map(d => ({id:d.id, data:d.data() || {}}))
         .sort((a,b) => String(a.data.title || a.id).localeCompare(String(b.data.title || b.id)));
       $("#gameList").replaceChildren(...games.map(({id, data}) => {
         const hidden = data.isPublished === false;
         return el("div",{className:"card"},
-          el("div",{}, String(data.title || id), el("small",{textContent:`${id}${hidden ? " · hidden" : ""}`})),
+          el("div",{}, String(data.title || id), el("small",{textContent:[id, hidden && "hidden", plays && `${plays[id] || 0} plays`,
+            data.updatedAt?.toDate && `updated ${data.updatedAt.toDate().toLocaleDateString()}`].filter(Boolean).join(" · ")})),
           el("button",{textContent:"Edit", onclick:() => openGame(id, data).catch(err => toast(`Could not open ${id}: ${explain(err)}`,"err"))}),
           el("button",{textContent:hidden ? "Show" : "Hide", onclick:async () => {
             try {
@@ -1264,7 +1321,7 @@ try {
     try {
       if (!S.inline && !(await checkHostedFile(payload))) return;
       // merge:true keeps old fields, so remove the storage field not in use
-      const data = {...payload, ...(S.thumbnail === null ? {thumbnail:F.deleteField()} : {}), edits:F.deleteField(), [S.inline ? "editsUrl" : "config"]: F.deleteField()};
+      const data = {...payload, updatedAt:F.serverTimestamp(), ...(S.thumbnail === null ? {thumbnail:F.deleteField()} : {}), edits:F.deleteField(), [S.inline ? "editsUrl" : "config"]: F.deleteField()};
       slow = setTimeout(() => toast("Still waiting for Firestore. Check your connection.","warn"), 12000);
       const id = target?.id || payload.slug;
       await F.setDoc(F.doc(db, "serverGames", id), data, {merge:true});
