@@ -101,6 +101,10 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
   <h2>Mobs</h2>
   <div id="mobPalette" class="stack"></div>
   <button id="newMob" class="primary" style="width:100%;margin-top:5px">+ Add mob</button>
+  <h2>Published games</h2>
+  <p class="note" id="editNote">Sign in, then press Show my games to edit one.</p>
+  <button id="listGames" disabled style="width:100%">Show my games</button>
+  <div id="gameList" class="stack"></div>
   <h2>Open</h2>
   <div class="stack">
     <button data-load="sky-obby">Load Sky Obby</button>
@@ -965,7 +969,7 @@ function syncForm(){
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote(); showThumb(); showPickups();
+  storeNote(); showThumb(); showPickups(); showEditing();
 }
 function showPickups(){
   $("#pickupRow").hidden = !S.pickups.length;
@@ -978,7 +982,7 @@ function storeNote(){
     : `Publishing sends only a link. The game reads settings and blocks from ${SITE}/maps/${S.slug || "<slug>"}.json, so export the map JSON and upload it to maps/ first.`;
 }
 TEXT.forEach(k => $("#"+k).addEventListener("input", e => { S[k] = e.target.value; storeNote(); save(); }));
-$("#slug").addEventListener("change", e => { S.slug = e.target.value = slugify(e.target.value); storeNote(); save(); });
+$("#slug").addEventListener("change", e => { S.slug = e.target.value = slugify(e.target.value); storeNote(); showEditing(); save(); });
 NUM.forEach(k => $("#"+k).addEventListener("change", e => {
   S[k] = num(e.target.value, S[k]);
   const range = {gravity:[1,80], jump:[1,40], maxMobs:[0,60], timeLimit:[0,7200], winTarget:[1,1000], chaseSpeed:[0.5,10], chaseDelay:[0,60]}[k];
@@ -1053,22 +1057,31 @@ addEventListener("keydown", e => {
   if (t) setTool(t); else if (k === "[") setLayer(layer-1); else if (k === "]") setLayer(layer+1);
 });
 
+// the released game being edited: {id, slug, hidden}
+let editing = null;
+function showEditing(){
+  const on = editing && editing.slug === slugify(S.slug);
+  $("#publish").textContent = on ? "Update released game" : "Publish to Firebase";
+  $("#editNote").textContent = on
+    ? `Editing serverGames/${editing.id}${editing.hidden ? " (hidden from players)" : ""}. Publishing updates it. A new slug makes a copy instead.`
+    : "Sign in, then press Show my games to edit one.";
+}
 const discardOk = () => !cells.size || confirm("Replace the map in the editor? Unexported block changes will be lost.");
-$("#new").onclick = () => { if (discardOk()) load({}, "new-game"); };
+$("#new").onclick = () => { if (discardOk()){ editing = null; load({}, "new-game"); } };
 $$("[data-load]").forEach(b => b.onclick = async () => {
   if (!discardOk()) return;
   const slug = b.dataset.load;
   try {
     const r = await fetch(`maps/${slug}.json`, {cache:"no-store"});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    load(await r.json(), slug); toast(`Loaded ${slug}.`);
+    const json = await r.json(); editing = null; load(json, slug); toast(`Loaded ${slug}.`);
   } catch (err) { toast(`Could not load maps/${slug}.json: ${err.message}`,"err"); }
 });
 $("#import").onclick = () => $("#file").click();
 $("#file").onchange = async e => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !discardOk()) return;
-  try { load(JSON.parse(await f.text()), f.name.replace(/(\.firestore)?\.json$/i,"")); toast(`Imported ${f.name}.`); }
+  try { editing = null; load(JSON.parse(await f.text()), f.name.replace(/(\.firestore)?\.json$/i,"")); toast(`Imported ${f.name}.`); }
   catch (err) { toast(`Import failed: ${err.message}`,"err"); }
 };
 function download(name, data){
@@ -1174,6 +1187,54 @@ try {
       if (!["auth/popup-closed-by-user","auth/cancelled-popup-request"].includes(err.code)) toast(explain(err),"err");
     }
   };
+  /* ----- released games: list, open for editing, hide or show ----- */
+  async function openGame(id, data){
+    let config = data.config;
+    if (typeof config === "string") { try { config = JSON.parse(config); } catch { config = null; } }
+    if (!config || !Object.keys(config).length){
+      const url = data.editsUrl || data.configUrl;
+      if (!url) return toast(`${id} has no saved map or settings, so the studio cannot edit it without overwriting the game.`,"err");
+      const r = await fetch(url, {cache:"no-store"});
+      if (!r.ok) throw new Error(`${url} returned HTTP ${r.status}`);
+      config = await r.json();
+    }
+    const edits = config.edits ?? data.edits;
+    if (edits && !(Array.isArray(edits) && edits.every(e => e && !Array.isArray(e) && Number.isInteger(e.x) && "b" in e)))
+      return toast(`${id} stores its blocks in a format the studio cannot edit. It was left unchanged.`,"err");
+    if (!discardOk()) return;
+    editing = {id, slug:slugify(id), hidden:data.isPublished === false};
+    load({...data, slug:id, config}, id);
+    S.inline = true; syncForm(); save(); // the update goes into the game's own record, whatever it linked to before
+    toast(`Opened ${S.title}. Make your changes, then press Update released game.`);
+  }
+  async function listGames(){
+    if (!user) return toast("Sign in with Google to see your games.","err");
+    const button = $("#listGames");
+    button.disabled = true;
+    try {
+      const snap = await F.getDocs(F.collection(db, "serverGames"));
+      const games = snap.docs.map(d => ({id:d.id, data:d.data() || {}}))
+        .sort((a,b) => String(a.data.title || a.id).localeCompare(String(b.data.title || b.id)));
+      $("#gameList").replaceChildren(...games.map(({id, data}) => {
+        const hidden = data.isPublished === false;
+        return el("div",{className:"card"},
+          el("div",{}, String(data.title || id), el("small",{textContent:`${id}${hidden ? " · hidden" : ""}`})),
+          el("button",{textContent:"Edit", onclick:() => openGame(id, data).catch(err => toast(`Could not open ${id}: ${explain(err)}`,"err"))}),
+          el("button",{textContent:hidden ? "Show" : "Hide", onclick:async () => {
+            try {
+              await F.setDoc(F.doc(db, "serverGames", id), {isPublished:hidden}, {merge:true});
+              if (editing?.id === id) { editing.hidden = !hidden; showEditing(); }
+              toast(hidden ? `${id} is visible to players again.` : `${id} is now hidden from players.`);
+              await listGames();
+            } catch (err) { toast(`Could not change ${id}: ${explain(err)}`,"err"); }
+          }}));
+      }));
+      if (!games.length) toast("No games published yet.","warn");
+    } catch (err) {
+      toast(`Could not list games: ${explain(err)}`,"err");
+    } finally { button.disabled = false; }
+  }
+  $("#listGames").onclick = listGames;
   $("#publish").onclick = async () => {
     if (!user) return toast("Sign in with Google before publishing.","err");
     S.slug = $("#slug").value = slugify(S.slug);
@@ -1184,6 +1245,8 @@ try {
     if (S.winCondition === "defeat-mobs" && !S.maxMobs && S.mobSpawns.length < S.winTarget && !(S.respawnMobs && S.mobSpawns.length))
       return toast(`Place at least ${S.winTarget} mobs, or lower "Mobs to defeat".`,"err");
     const payload = firestoreDoc();
+    const target = editing && editing.slug === payload.slug ? editing : null;
+    if (target?.hidden) payload.isPublished = false; // updating a hidden game keeps it hidden
     if (S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
       return toast("Too large to store in Firestore. Turn off the toggle and upload the JSON file instead.","err");
     const button = $("#publish");
@@ -1194,17 +1257,20 @@ try {
       // merge:true keeps old fields, so remove the storage field not in use
       const data = {...payload, ...(S.thumbnail === null ? {thumbnail:F.deleteField()} : {}), edits:F.deleteField(), [S.inline ? "editsUrl" : "config"]: F.deleteField()};
       slow = setTimeout(() => toast("Still waiting for Firestore. Check your connection.","warn"), 12000);
-      await F.setDoc(F.doc(db, "serverGames", payload.slug), data, {merge:true});
-      toast(`Published to serverGames/${payload.slug}!`);
+      const id = target?.id || payload.slug;
+      await F.setDoc(F.doc(db, "serverGames", id), data, {merge:true});
+      toast(target ? `Updated serverGames/${id}!` : `Published to serverGames/${id}!`);
+      editing = {id, slug:payload.slug, hidden:payload.isPublished === false};
     } catch (err) {
       toast(`Publish failed: ${explain(err)}`,"err");
     } finally {
       clearTimeout(slow);
-      button.disabled = false; button.textContent = "Publish to Firebase";
+      button.disabled = false; showEditing();
     }
   };
   $("#auth").disabled = false;
   $("#publish").disabled = false;
+  $("#listGames").disabled = false;
 } catch (err) {
   console.error(err);
   toast("Firebase could not load, so publishing is off. The editor and exports still work.","err");
