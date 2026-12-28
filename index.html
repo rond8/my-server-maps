@@ -109,6 +109,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <button data-load="timber-maze">Load Timber Maze</button>
     <button data-load="outpost-strike">Load Outpost Strike</button>
     <button data-load="coin-factory">Load Coin Factory</button>
+    <button data-load="cinema">Load Cinema</button>
     <button id="import">Import JSON file</button>
     <button id="new">New empty map</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -188,6 +189,13 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <details><summary>Weapons</summary><div id="kitWeapons"></div></details>
     <details><summary>Food, ammo and saplings</summary><div id="kitItems"></div></details>
     <details><summary>Blocks to build with</summary><p class="note">Choosing any also turns on Allow building.</p><div id="kitBlocks"></div></details>
+    <h2>Cinema (needs app update)</h2>
+    <label class="check"><input type="checkbox" id="cinema">Show a movie on a big screen</label>
+    <label>Movie link<input type="url" id="movie" placeholder="https://… video, picture or YouTube"></label>
+    <div class="row"><button type="button" id="moviePick">Use a picture from this device</button><button type="button" id="movieClear">Clear</button></div>
+    <input type="file" id="movieFile" accept="image/*" hidden>
+    <p class="note" id="movieNote"></p>
+    <p class="note">For a video, paste a YouTube link or a direct https .mp4 or .webm link. Video files cannot be uploaded here. Use "Load Cinema" for a ready-made theatre.</p>
     <h2>Idle game (needs app update)</h2>
     <label class="check"><input type="checkbox" id="idle">Coin factory: tap to gather, buy machines, earn while away</label>
     <p class="note">Machines stack on four plots in front of z = -3. Keep that area clear.</p>
@@ -402,7 +410,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -434,6 +442,7 @@ function edits(){
     .sort((a,c) => a.y-c.y || a.z-c.z || a.x-c.x);
 }
 const loadout = () => [["rifle",S.gunRifle],["shotgun",S.gunShotgun],["marksman",S.gunMarksman]].filter(g => g[1]).map(g => g[0]);
+const cinema = () => S.cinema ? {url:S.movie, ...(S.screen ? {screen:{...S.screen}} : {})} : null;
 function mapJson(){
   return {
     title:S.title, mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor,
@@ -441,7 +450,7 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), idle:S.idle,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
@@ -455,7 +464,7 @@ function firestoreDoc(){
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), cinema:cinema(), idle:S.idle,
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -482,6 +491,11 @@ function load(data, fallbackSlug){
     .filter(k => ["rifle","shotgun","marksman"].includes(k.gun));
   n.idle = c.idle === true;
   n.kit = cleanKit(c.kit);
+  if (c.cinema) {
+    n.cinema = true; n.movie = String(c.cinema.url || "");
+    const s = c.cinema.screen;
+    n.screen = s ? {x:num(s.x,0), y:num(s.y,15), z:num(s.z,-10), w:num(s.w,16), h:num(s.h,9)} : null;
+  }
   if (c.chaser) { n.chase = true; n.chaseSpeed = num(c.chaser.speed, 3); n.chaseDelay = num(c.chaser.delay, 5); }
   n.mode = String(c.mode || n.mode);
   n.skyColor = hex(c.skyColor, n.skyColor);
@@ -998,8 +1012,32 @@ function syncForm(){
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote(); showThumb(); showPickups(); showKit(); showEditing();
+  storeNote(); showThumb(); showPickups(); showKit(); showMovie(); showEditing();
 }
+function showMovie(){
+  const own = S.movie.startsWith("data:");
+  $("#cinema").checked = S.cinema;
+  $("#movie").value = own ? "" : S.movie;
+  $("#movieNote").textContent = own ? "Using the picture from your device."
+    : S.movie && !/^https:\/\//i.test(S.movie) ? "The link must start with https://" : "";
+}
+function setMovie(url){ S.movie = url; if (url) S.cinema = true; showMovie(); save(); }
+$("#cinema").onchange = e => { S.cinema = e.target.checked; save(); };
+$("#movie").onchange = e => setMovie(e.target.value.trim());
+$("#movieClear").onclick = () => setMovie("");
+$("#moviePick").onclick = () => $("#movieFile").click();
+$("#movieFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try {
+    const pic = await createImageBitmap(f), scale = Math.min(1, 1280 / pic.width, 720 / pic.height);
+    const c = el("canvas",{width:Math.round(pic.width*scale), height:Math.round(pic.height*scale)});
+    c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+    let url, q = .85;
+    do { url = c.toDataURL("image/jpeg", q); q -= .1; } while (url.length > 300000 && q > .3);
+    setMovie(url);
+  } catch { toast("That file could not be read as an image. Try a PNG or JPG.","err"); }
+};
 function showKit(){
   $("#kitWeapons").replaceChildren(...KIT_WEAPONS.map(name => {
     const box = el("input",{type:"checkbox", checked:S.kit.weapons.includes(name), onchange:() => {
@@ -1217,10 +1255,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, idle:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, idle:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
