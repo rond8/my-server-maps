@@ -279,6 +279,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <label class="check"><input type="checkbox" id="aFast">Speeds the player up</label>
     <label class="check"><input type="checkbox" id="aStep">Stair (walk up it without jumping)</label>
     <label class="check"><input type="checkbox" id="aDoor">Door (opens when someone comes close)</label>
+    <label class="check"><input type="checkbox" id="aSeat">Seat (players can sit on it, needs app update)</label>
     <div class="row">
       <label>Flame damage / sec<input type="number" id="aFlame" value="0" min="0" max="20"></label>
       <label>Heal / sec<input type="number" id="aHeal" value="0" min="0" max="20"></label>
@@ -373,7 +374,7 @@ const firebaseConfig = {
 };
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
 const SITE = "https://games.rdosio.shop";
-const MAX_INLINE = 5000, MAX_BLOCKS = 100000, DRAFT = "sgs-draft-v2", OLD_DRAFT = "sgs-draft-v1",
+const MAX_INLINE = 8000, MAX_BLOCKS = 100000, DRAFT = "sgs-draft-v2", OLD_DRAFT = "sgs-draft-v1",
   HEIGHT = 24 /* the game world is y 0..23 (H in game.js) */;
 // Same ids, names and colors as content/blocks/ in the game, in its load order.
 const BASE = [
@@ -750,7 +751,7 @@ function upsert(list, item){
   i < 0 ? list.push(item) : list[i] = item;
 }
 /* ---------- block designer ---------- */
-const BLOCK_FLAGS = {aBreak:"breakable", aDeadly:"deadly", aSlow:"slow", aFast:"fast", aStep:"step", aDoor:"door"};
+const BLOCK_FLAGS = {aBreak:"breakable", aDeadly:"deadly", aSlow:"slow", aFast:"fast", aStep:"step", aDoor:"door", aSeat:"seat"};
 const BLOCK_NUMS = {aFlame:["flame",0,20], aHeal:["heal",0,20], aBounce:["bounce",0,30]};
 function cleanBlock(b){
   const out = {id:b.id, name:b.name, color:b.color, solid:b.solid !== false, emissive:!!b.emissive};
@@ -759,12 +760,13 @@ function cleanBlock(b){
   if (["x","y","z"].includes(b.moveAxis)) Object.assign(out, {moveAxis:b.moveAxis,
     moveDist:clamp(Number(b.moveDist) || 3, -12, 12), moveSpeed:clamp(Number(b.moveSpeed) || 2, .2, 8), movePause:clamp(Number(b.movePause) || 0, 0, 20)});
   if (/^[0-9a-f]{384}$/i.test(b.texture)) out.texture = b.texture;
+  if (b.seat === true && ["+x","-x","+z","-z"].includes(b.back)) out.back = b.back;
   return out;
 }
 function describeBlock(b){
   return [b.solid ? "solid" : "walk through", b.emissive && "light", b.breakable && "destroyable", b.deadly && "deadly",
     b.flame && `flame ${b.flame}`, b.heal && `heal ${b.heal}`, b.slow && "slow", b.fast && "fast",
-    b.bounce && "bouncy", b.step && "stair", b.door && "door", b.moveAxis && `moves ${b.moveAxis.toUpperCase()}`, b.texture && "painted"].filter(Boolean).join(" · ");
+    b.bounce && "bouncy", b.step && "stair", b.door && "door", b.seat && "seat", b.moveAxis && `moves ${b.moveAxis.toUpperCase()}`, b.texture && "painted"].filter(Boolean).join(" · ");
 }
 let pixels = null; // 64 colors once painted, otherwise the block uses its base color
 const bView = $("#bView"), bCtx = bView.getContext("2d"), bPaint = $("#bPaint"), pCtx = bPaint.getContext("2d");
