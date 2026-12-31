@@ -466,7 +466,7 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay, ...(S.chaseHome ? {home:{...S.chaseHome}} : {})} : null,
-    darkness:S.darkness, keys:(S.keys || []).map(k => ({...k})),
+    darkness:S.darkness > 0 ? S.darkness : "off", keys:(S.keys || []).map(k => ({...k})),
     loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), billboards:billboards(), portals:portals(), idle:S.idle,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
@@ -480,7 +480,7 @@ function firestoreDoc(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump, killY:S.killY,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay, ...(S.chaseHome ? {home:{...S.chaseHome}} : {})} : null,
-    darkness:S.darkness, keys:(S.keys || []).map(k => ({...k})),
+    darkness:S.darkness > 0 ? S.darkness : "off", keys:(S.keys || []).map(k => ({...k})),
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
     loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), cinema:cinema(), billboards:billboards(), portals:portals(), idle:S.idle,
     edits:edits()
@@ -1335,7 +1335,7 @@ async function checkHostedFile(doc){
   const keys = ["portals","darkness","keys","billboards","cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, billboards:[], darkness:0, keys:[], portals:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, billboards:[], darkness:"off", keys:[], portals:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
