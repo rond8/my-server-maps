@@ -110,6 +110,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <button data-load="outpost-strike">Load Outpost Strike</button>
     <button data-load="coin-factory">Load Coin Factory</button>
     <button data-load="cinema">Load Cinema</button>
+    <button data-load="times-square">Load Times Square</button>
     <button id="import">Import JSON file</button>
     <button id="new">New empty map</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -196,6 +197,10 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <input type="file" id="movieFile" accept="image/*" hidden>
     <p class="note" id="movieNote"></p>
     <p class="note">For a video, paste a YouTube link or a direct https .mp4 or .webm link. Video files cannot be uploaded here. Use "Load Cinema" for a ready-made theatre.</p>
+    <h2>Billboards (needs app update)</h2>
+    <p class="note" id="boardNote"></p>
+    <div id="boards"></div>
+    <input type="file" id="boardFile" accept="image/*" hidden>
     <h2>Idle game (needs app update)</h2>
     <label class="check"><input type="checkbox" id="idle">Coin factory: tap to gather, buy machines, earn while away</label>
     <p class="note">Machines stack on four plots in front of z = -3. Keep that area clear.</p>
@@ -411,7 +416,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, billboards:[], idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -444,6 +449,7 @@ function edits(){
 }
 const loadout = () => [["rifle",S.gunRifle],["shotgun",S.gunShotgun],["marksman",S.gunMarksman]].filter(g => g[1]).map(g => g[0]);
 const cinema = () => S.cinema ? {url:S.movie, ...(S.screen ? {screen:{...S.screen}} : {})} : null;
+const billboards = () => (S.billboards || []).map(b => ({...b}));
 function mapJson(){
   return {
     title:S.title, mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor,
@@ -451,7 +457,7 @@ function mapJson(){
     maxMobs:S.maxMobs, gravity:S.gravity, jump:S.jump,
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), billboards:billboards(), idle:S.idle,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
@@ -465,7 +471,7 @@ function firestoreDoc(){
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay} : null,
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), cinema:cinema(), idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), cinema:cinema(), billboards:billboards(), idle:S.idle,
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -497,6 +503,8 @@ function load(data, fallbackSlug){
     const s = c.cinema.screen;
     n.screen = s ? {x:num(s.x,0), y:num(s.y,15), z:num(s.z,-10), w:num(s.w,16), h:num(s.h,9)} : null;
   }
+  n.billboards = (Array.isArray(c.billboards) ? c.billboards : []).slice(0, 8).map((b,i) => ({
+    name:String(b?.name || "Billboard " + (i+1)), url:String(b?.url || ""), x:num(b?.x,0), y:num(b?.y,15), z:num(b?.z,0), w:num(b?.w,8), h:num(b?.h,4.5), face:num(b?.face,0)}));
   if (c.chaser) { n.chase = true; n.chaseSpeed = num(c.chaser.speed, 3); n.chaseDelay = num(c.chaser.delay, 5); }
   n.mode = String(c.mode || n.mode);
   n.skyColor = hex(c.skyColor, n.skyColor);
@@ -1014,7 +1022,7 @@ function syncForm(){
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote(); showThumb(); showPickups(); showKit(); showMovie(); showEditing();
+  storeNote(); showThumb(); showPickups(); showKit(); showMovie(); showBoards(); showEditing();
 }
 function showMovie(){
   const own = S.movie.startsWith("data:");
@@ -1039,6 +1047,43 @@ $("#movieFile").onchange = async e => {
     do { url = c.toDataURL("image/jpeg", q); q -= .1; } while (url.length > 300000 && q > .3);
     setMovie(url);
   } catch { toast("That file could not be read as an image. Try a PNG or JPG.","err"); }
+};
+// A picture from this device, shrunk until it fits inside the published game.
+async function pictureUrl(file, width, height, limit){
+  const pic = await createImageBitmap(file);
+  let scale = Math.min(1, width / pic.width, height / pic.height), url;
+  for (let tries = 0; tries < 8; tries++, scale *= .8) {
+    const c = el("canvas",{width:Math.max(1, Math.round(pic.width*scale)), height:Math.max(1, Math.round(pic.height*scale))});
+    c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+    for (const q of [.85, .65, .45]) { url = c.toDataURL("image/jpeg", q); if (url.length <= limit) return url; }
+  }
+  return url;
+}
+let boardPick = 0;
+function showBoards(){
+  const list = S.billboards || [];
+  $("#boardNote").textContent = list.length ? "Each billboard takes a picture, or a YouTube or https video link. A picture fills its billboard, so match the shape. More than two or three videos can slow a phone down."
+    : 'Use "Load Times Square" to get a street with billboards.';
+  $("#boards").replaceChildren(...list.map((b,i) => {
+    const own = b.url.startsWith("data:");
+    const link = el("input",{type:"url", value:own ? "" : b.url, placeholder:own ? "Using your picture" : "https://… video, picture or YouTube", onchange:() => setBoard(i, link.value.trim())});
+    const shape = b.w / b.h > 1.2 ? "wide" : b.h / b.w > 1.2 ? "tall" : "square";
+    return el("div",{}, el("label",{}, `${i+1}. ${b.name} (${shape}, ${b.w}×${b.h})`, link),
+      own ? el("img",{src:b.url, alt:"", style:"max-width:100%;max-height:80px"}) : "",
+      el("div",{className:"row"},
+        el("button",{type:"button", onclick:() => { boardPick = i; $("#boardFile").click(); }}, "Use a picture"),
+        el("button",{type:"button", onclick:() => setBoard(i, "")}, "Clear")));
+  }));
+}
+function setBoard(i, url){
+  if (url && !/^(https:\/\/|data:image\/)/i.test(url)) toast("The link must start with https://","err");
+  S.billboards[i].url = url; showBoards(); save();
+}
+$("#boardFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try { setBoard(boardPick, await pictureUrl(f, 960, 960, 65000)); }
+  catch { toast("That file could not be read as an image. Try a PNG or JPG.","err"); }
 };
 function showKit(){
   $("#kitWeapons").replaceChildren(...KIT_WEAPONS.map(name => {
@@ -1257,10 +1302,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["billboards","cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, idle:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, billboards:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
