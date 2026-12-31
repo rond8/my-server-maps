@@ -1406,6 +1406,17 @@ try {
               toast(hidden ? `${id} is visible to players again.` : `${id} is now hidden from players.`);
               await listGames();
             } catch (err) { toast(`Could not change ${id}: ${explain(err)}`,"err"); }
+          }}),
+          el("button",{textContent:"Delete", style:"color:var(--bad);border-color:var(--bad)", onclick:async e => {
+            if (!confirm(`Delete "${data.title || id}" for everyone?\n\nThis removes the published game and cannot be undone. To only take it away from players for now, use Hide.`)) return;
+            const button = e.target;
+            button.disabled = true;
+            try {
+              await F.deleteDoc(F.doc(db, "serverGames", id));
+              if (editing?.id === id) { editing = null; showEditing(); }   // the map stays here, ready to publish again
+              toast(`Deleted ${id}.`);
+              await listGames();
+            } catch (err) { button.disabled = false; toast(`Could not delete ${id}: ${explain(err)}`,"err"); }
           }}));
       }));
       if (!games.length) toast("No games published yet.","warn");
