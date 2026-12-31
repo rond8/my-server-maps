@@ -76,6 +76,7 @@ canvas#bView,canvas#bPaint{position:static;background:#0b1012;border:1px solid v
 canvas#bView{width:100%;height:auto;aspect-ratio:26/17;cursor:grab}
 canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;image-rendering:pixelated}
 @media(max-width:860px){.page{display:flex;flex-direction:column}}
+#palette{max-height:240px;overflow-y:auto}
 </style>
 </head>
 <body>
@@ -734,16 +735,22 @@ function renderCounts(){
   for (const id of cells.values()) counts[id] = (counts[id]||0)+1;
   $$("#palette small").forEach(s => s.textContent = counts[s.dataset.id] || 0);
 }
+let allShown = false;
 function renderLists(){
   $("#goalBlock").replaceChildren(...allBlocks().map(b => el("option",{value:b.id, textContent:b.name})));
   $("#goalBlock").value = S.goalBlock;
-  $("#palette").replaceChildren(...allBlocks().map(b => {
+  // Keep the list short: this map's own blocks, the ones already placed and a few basics. The rest open on request.
+  const used = new Set(cells.values()), basics = BASE.slice(0, 6).map(b => b.id);
+  const first = [...S.blocks, ...BASE.filter(b => used.has(b.id) || b.id === brush || b.id === S.goalBlock || (!S.blocks.length && basics.includes(b.id)))];
+  const rest = allBlocks().filter(b => !first.includes(b));
+  const more = el("button",{type:"button", className:"pal", onclick:() => { allShown = !allShown; renderLists(); }}, allShown ? "Show fewer blocks" : `More blocks (${rest.length})`);
+  $("#palette").replaceChildren(...[...first, ...(allShown ? rest : [])].map(b => {
     const count = el("small");
     count.dataset.id = b.id;
     return el("button",
       {className:"pal" + (b.id === brush ? " on" : ""), title:b.hint || "", onclick:() => { brush = b.id; if (tool !== "rect") setTool("paint"); renderLists(); }},
       swatch(b.color,"i"), b.name, count);
-  }));
+  }), ...(rest.length ? [more] : []));
   $("#mobPalette").replaceChildren(...S.mobs.map(m => el("button",
     {className:"pal" + (tool === "mob" && m.id === mobBrush ? " on" : ""), onclick:() => { mobBrush = m.id; setTool("mob"); renderLists(); }},
     swatch(m.color,"i"), m.name)));
