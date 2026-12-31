@@ -199,6 +199,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <p class="note" id="movieNote"></p>
     <p class="note">For a video, paste a YouTube link or a direct https .mp4 or .webm link. Video files cannot be uploaded here. Use "Load Cinema" for a ready-made theatre.</p>
     <h2>Billboards (needs app update)</h2>
+    <label id="doorRow" hidden>Cinema door opens this game (leave empty for your published cinema)<input type="text" id="cinemaDoor" placeholder="game slug, e.g. cinema"></label>
     <p class="note" id="boardNote"></p>
     <div id="boards"></div>
     <input type="file" id="boardFile" accept="image/*" hidden>
@@ -420,7 +421,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, billboards:[], darkness:0, keys:[], chaseHome:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, billboards:[], portals:[], darkness:0, keys:[], chaseHome:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -454,6 +455,7 @@ function edits(){
 const loadout = () => [["rifle",S.gunRifle],["shotgun",S.gunShotgun],["marksman",S.gunMarksman]].filter(g => g[1]).map(g => g[0]);
 const cinema = () => S.cinema ? {url:S.movie, ...(S.screen ? {screen:{...S.screen}} : {})} : null;
 const billboards = () => (S.billboards || []).map(b => ({...b}));
+const portals = () => (S.portals || []).map(p => ({...p, ...(p.sign ? {sign:{...p.sign}} : {})}));
 function mapJson(){
   return {
     title:S.title, mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor,
@@ -462,7 +464,7 @@ function mapJson(){
     winCondition:S.winCondition, timeLimit:S.timeLimit, winTarget:S.winTarget, goalBlock:S.goalBlock,
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay, ...(S.chaseHome ? {home:{...S.chaseHome}} : {})} : null,
     darkness:S.darkness, keys:(S.keys || []).map(k => ({...k})),
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), billboards:billboards(), idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), billboards:billboards(), portals:portals(), idle:S.idle,
     blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
   };
 }
@@ -477,7 +479,7 @@ function firestoreDoc(){
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay, ...(S.chaseHome ? {home:{...S.chaseHome}} : {})} : null,
     darkness:S.darkness, keys:(S.keys || []).map(k => ({...k})),
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
-    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), cinema:cinema(), billboards:billboards(), idle:S.idle,
+    loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), cinema:cinema(), billboards:billboards(), portals:portals(), idle:S.idle,
     edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
@@ -511,6 +513,7 @@ function load(data, fallbackSlug){
   }
   n.billboards = (Array.isArray(c.billboards) ? c.billboards : []).slice(0, 8).map((b,i) => ({
     name:String(b?.name || "Billboard " + (i+1)), url:String(b?.url || ""), x:num(b?.x,0), y:num(b?.y,15), z:num(b?.z,0), w:num(b?.w,8), h:num(b?.h,4.5), face:num(b?.face,0)}));
+  n.portals = (Array.isArray(c.portals) ? c.portals : []).slice(0, 6).filter(p => p && typeof p === "object").map(p => ({...p, to:String(p.to || "")}));
   n.darkness = num(c.darkness, 0);
   n.keys = (Array.isArray(c.keys) ? c.keys : []).slice(0, 12).map(k => ({x:num(k?.x,0), y:num(k?.y,0), z:num(k?.z,0)}));
   const home = c.chaser?.home;
@@ -1070,7 +1073,10 @@ async function pictureUrl(file, width, height, limit){
   return url;
 }
 let boardPick = 0;
+$("#cinemaDoor").onchange = e => { const to = slugify(e.target.value.trim()); e.target.value = e.target.value.trim() ? to : ""; (S.portals || []).forEach(p => p.to = e.target.value); save(); };
 function showBoards(){
+  $("#doorRow").hidden = !(S.portals || []).length;
+  $("#cinemaDoor").value = S.portals?.[0]?.to || "";
   const list = S.billboards || [];
   $("#boardNote").textContent = list.length ? "Each billboard takes a picture, or a YouTube or https video link. A picture fills its billboard, so match the shape. More than two or three videos can slow a phone down."
     : 'Use "Load Times Square" to get a street with billboards.';
@@ -1217,7 +1223,12 @@ $$("[data-load]").forEach(b => b.onclick = async () => {
   try {
     const r = await fetch(`maps/${slug}.json`, {cache:"no-store"});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const json = await r.json(); editing = null; load(json, slug); toast(`Loaded ${slug}.`);
+    const json = await r.json(); editing = null;
+    const mine = S.billboards || [], door = S.portals?.[0]?.to;   // loading a newer map keeps your billboard pictures
+    load(json, slug);
+    (S.billboards || []).forEach(b => { b.url = b.url || mine.find(m => m.name === b.name)?.url || ""; });
+    (S.portals || []).forEach(p => p.to = p.to || door || "");
+    syncForm(); save(); toast(`Loaded ${slug}.`);
   } catch (err) { toast(`Could not load maps/${slug}.json: ${err.message}`,"err"); }
 });
 $("#import").onclick = () => $("#file").click();
@@ -1312,10 +1323,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["darkness","keys","billboards","cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["portals","darkness","keys","billboards","cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, billboards:[], darkness:0, keys:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, billboards:[], darkness:0, keys:[], portals:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
