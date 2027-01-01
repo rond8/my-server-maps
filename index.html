@@ -64,6 +64,13 @@ details.fold[open]>summary::after,details.sec[open]>summary::after{content:"−"
 .fold>div,.sec>div{padding:2px 10px 10px}
 .sec h3{font-size:13px;margin:14px 0 8px;border-top:1px solid var(--line);padding-top:12px}
 .sec h3:first-child{margin-top:0;border:0;padding:0}
+#webSec.on>summary::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
+#webTry{width:min(900px,96vw);height:min(620px,90vh);padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
+#webTry[open]{display:flex;flex-direction:column}
+#webTry::backdrop{background:#000a}
+#webTry div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px}
+#webTry iframe{flex:1;width:100%;border:0;background:#000}
+code{font-size:11px;word-break:break-word}
 /* a lit square marks a feature that is switched on */
 .sec.mode:has(>div input[type=checkbox]:checked)>summary::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
 .sec details{margin:4px 0}
@@ -242,6 +249,18 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <div class="row"><button id="thumbPick">Upload image</button><button id="thumbRemove">Remove</button></div>
     <input type="file" id="thumbFile" accept="image/*" hidden>
     <p class="note" id="thumbNote"></p>
+    </div></details>
+    <details class="sec" id="webSec"><summary>Coded game</summary><div>
+    <p class="note">Publish your own HTML game instead of a block map. These need the updated app.</p>
+    <div class="stack">
+      <button type="button" id="webPick">Upload HTML file</button>
+      <input type="file" id="webFile" accept=".html,.htm,text/html" hidden>
+      <label style="margin:6px 0 0">Or link to a game you host<input type="url" id="webLink" placeholder="https://…"></label>
+    </div>
+    <p class="note" id="webNote"></p>
+    <div class="row"><button type="button" id="webTest">Test it</button><button type="button" id="webClear">Remove</button></div>
+    <p class="note">One HTML file up to 750 KB, with its code, styles and pictures inside it. For a bigger game, or one with several files, host it and use a link. It needs touch controls to work on phones.</p>
+    <p class="note">To save a top score, your game can run <code>parent.postMessage({type:"score", score:120}, "*")</code>. To return to the menu, send <code>{type:"exit"}</code>.</p>
     </div></details>
     <details class="sec mode"><summary>Guns and items</summary><div>
     <p class="note">These need the updated app.</p>
@@ -450,6 +469,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
   </div>
 </section>
 </main>
+<dialog id="webTry"><div><span>Test run. Scores are not saved here.</span><button type="button" id="webTryClose">Close</button></div></dialog>
 <div id="toasts" aria-live="polite"></div>
 
 <script type="module">
@@ -501,7 +521,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, billboards:[], portals:[], darkness:0, keys:[], chaseHome:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, billboards:[], webGame:null, portals:[], darkness:0, keys:[], chaseHome:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -535,6 +555,8 @@ function edits(){
 const loadout = () => [["rifle",S.gunRifle],["shotgun",S.gunShotgun],["marksman",S.gunMarksman]].filter(g => g[1]).map(g => g[0]);
 const cinema = () => S.cinema ? {url:S.movie, ...(S.screen ? {screen:{...S.screen}} : {})} : null;
 const billboards = () => (S.billboards || []).map(b => ({...b}));
+const WEB_MAX = 750000;
+const cleanWeb = w => typeof w?.html === "string" && w.html ? {html:w.html} : /^https:\/\//i.test(w?.url || "") ? {url:String(w.url)} : null;
 const portals = () => (S.portals || []).map(p => ({...p, ...(p.sign ? {sign:{...p.sign}} : {})}));
 function mapJson(){
   return {
@@ -545,12 +567,14 @@ function mapJson(){
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay, ...(S.chaseHome ? {home:{...S.chaseHome}} : {})} : null,
     darkness:S.darkness > 0 ? S.darkness : "off", keys:(S.keys || []).map(k => ({...k})),
     loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), billboards:billboards(), portals:portals(), idle:S.idle,
-    blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits()
+    blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits(), ...(S.webGame ? {webGame:S.webGame} : {})
   };
 }
 function firestoreDoc(){
   const d = {title:S.title.trim(), slug:S.slug, genre:S.genre.trim(), isPublished:true};
   if (S.thumbnail) d.thumbnail = S.thumbnail;
+  // A coded game replaces the map altogether.
+  if (S.webGame) { d.config = {webGame:{...S.webGame}}; return d; }
   // The game uses `config` when present and only fetches editsUrl when there is none.
   if (S.inline) d.config = {
     mode:S.mode, voidWorld:S.voidWorld, skyColor:S.skyColor, allowBuilding:S.allowBuilding,
@@ -593,6 +617,7 @@ function load(data, fallbackSlug){
   }
   n.billboards = (Array.isArray(c.billboards) ? c.billboards : []).slice(0, 8).map((b,i) => ({
     name:String(b?.name || "Billboard " + (i+1)), url:String(b?.url || ""), x:num(b?.x,0), y:num(b?.y,15), z:num(b?.z,0), w:num(b?.w,8), h:num(b?.h,4.5), face:num(b?.face,0)}));
+  n.webGame = cleanWeb(c.webGame);
   n.portals = (Array.isArray(c.portals) ? c.portals : []).slice(0, 6).filter(p => p && typeof p === "object").map(p => ({...p, to:String(p.to || "")}));
   n.darkness = num(c.darkness, 0);
   n.keys = (Array.isArray(c.keys) ? c.keys : []).slice(0, 12).map(k => ({x:num(k?.x,0), y:num(k?.y,0), z:num(k?.z,0)}));
@@ -1273,7 +1298,7 @@ function syncForm(){
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote(); showThumb(); showPickups(); showKit(); showMovie(); showBoards(); showEditing();
+  storeNote(); showWeb(); showThumb(); showPickups(); showKit(); showMovie(); showBoards(); showEditing();
 }
 function showMovie(){
   const own = S.movie.startsWith("data:");
@@ -1382,6 +1407,46 @@ for (const a of ["x","y","z"]) $("#s"+a).addEventListener("change", e => { S.spa
 
 /* ---------- mobs and thumbnail ---------- */
 $("#newMob").onclick = () => { location.hash = "mobs"; showPage(); $("#mName").value = ""; setParts([]); $("#mName").focus(); };
+function showWeb(){
+  const w = S.webGame;
+  $("#webSec").classList.toggle("on", !!w);
+  $("#webLink").value = w?.url || "";
+  $("#webTest").disabled = $("#webClear").disabled = !w;
+  $("#webNote").textContent = !w ? "No coded game. Players get your block map."
+    : (w.html ? `HTML file loaded (${Math.ceil(new Blob([w.html]).size/1000)} KB). ` : "Using your link. ") + "Players get this game, and the map is not published.";
+}
+function setWeb(w){ S.webGame = w; showWeb(); save(); }
+$("#webPick").onclick = () => $("#webFile").click();
+$("#webFile").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  if (!/\.html?$/i.test(file.name)) return toast("Pick a .html file. For a zipped game, host it and paste the link.","err");
+  if (file.size > WEB_MAX) return toast(`That file is ${Math.ceil(file.size/1000)} KB. The limit is 750 KB, so host it and paste the link.`,"err");
+  const html = await file.text();
+  setWeb({html});
+  if (/<(script|img|audio|source|link)\b[^>]*\s(src|href)\s*=\s*["'](?!https?:|data:|\/\/|#)[^"']+\.(m?js|css|png|jpe?g|gif|webp|mp3|ogg|wav)\b/i.test(html))
+    toast("This page loads other files from its folder, which are not uploaded. Put everything in the one file, or use a link.","warn");
+  else toast("Game loaded. Press Test it, then publish.");
+};
+$("#webLink").onchange = e => {
+  const url = e.target.value.trim();
+  if (!url) return setWeb(S.webGame?.html ? S.webGame : null);
+  if (!/^https:\/\//i.test(url)) { showWeb(); return toast("The link must start with https://","err"); }
+  setWeb({url});
+};
+$("#webClear").onclick = () => { if (!S.webGame?.html || confirm("Remove the uploaded game from this draft?")) setWeb(null); };
+$("#webTest").onclick = () => {
+  const frame = document.createElement("iframe"), {html, url} = S.webGame;
+  frame.setAttribute("sandbox", "allow-scripts allow-pointer-lock" + (html ? "" : " allow-same-origin"));
+  // same as the app: pasted code has no storage of its own, so it gets a stand-in
+  const memory = '<script>(()=>{const d=new Map();Object.defineProperty(window,"localStorage",{value:{getItem:k=>d.get(k)??null,setItem:(k,v)=>d.set(k,String(v)),removeItem:k=>d.delete(k),clear:()=>d.clear(),key:i=>[...d.keys()][i]??null,get length(){return d.size}}})})()<\/script>';
+  if (html) { const at = /<head[^>]*>/i.exec(html) || /<!doctype[^>]*>/i.exec(html), i = at ? at.index + at[0].length : 0; frame.srcdoc = html.slice(0,i) + memory + html.slice(i); }
+  else frame.src = url;
+  $("#webTry").append(frame); $("#webTry").showModal(); frame.focus();
+};
+$("#webTryClose").onclick = () => $("#webTry").close();
+$("#webTry").addEventListener("close", () => $("#webTry iframe")?.remove());
+
 function showThumb(){
   const img = $("#thumb");
   img.hidden = !S.thumbnail; $("#thumbRemove").disabled = S.thumbnail === null;
@@ -1453,7 +1518,7 @@ function showEditing(){
     ? `Editing serverGames/${editing.id}${editing.hidden ? " (hidden from players)" : ""}. Publishing updates it. A new slug makes a copy instead.`
     : "Press Edit on a game to change it.";
 }
-const discardOk = () => !cells.size || confirm("Replace the map in the editor? Unexported block changes will be lost.");
+const discardOk = () => !(cells.size || S.webGame?.html) || confirm("Replace the map in the editor? Unexported block changes will be lost.");
 $("#new").onclick = () => { if (discardOk()){ editing = null; load({}, "new-game"); } };
 $$("[data-load]").forEach(b => b.onclick = async () => {
   if (!discardOk()) return;
@@ -1661,25 +1726,29 @@ try {
     S.slug = $("#slug").value = slugify(S.slug);
     if (!S.slug) return toast("Enter a slug, such as glow-tower.","err");
     if (!S.title.trim()) return toast("Enter a title.","err");
-    if (S.winCondition === "reach-goal" && ![...cells.values()].includes(S.goalBlock))
+    if (!S.webGame && S.winCondition === "reach-goal" && ![...cells.values()].includes(S.goalBlock))
       return toast(`Place at least one ${blockOf(S.goalBlock)?.name || S.goalBlock} block for players to reach.`,"err");
-    if (S.winCondition === "defeat-mobs" && !S.maxMobs && S.mobSpawns.length < S.winTarget && !(S.respawnMobs && S.mobSpawns.length))
+    if (!S.webGame && S.winCondition === "defeat-mobs" && !S.maxMobs && S.mobSpawns.length < S.winTarget && !(S.respawnMobs && S.mobSpawns.length))
       return toast(`Place at least ${S.winTarget} mobs, or lower "Mobs to defeat".`,"err");
     const payload = firestoreDoc();
     const target = editing && editing.slug === payload.slug ? editing : null;
     if (target?.hidden) payload.isPublished = false; // updating a hidden game keeps it hidden
-    if (S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
+    if (S.webGame && new Blob([JSON.stringify(payload)]).size > 1000000)
+      return toast("Too large to publish. Use a smaller thumbnail or game file, or host the game and use a link.","err");
+    if (!S.webGame && S.inline && (cells.size > MAX_INLINE || new Blob([JSON.stringify(payload)]).size > 800000))
       return toast("Too large to store in Firestore. Turn off the toggle and upload the JSON file instead.","err");
     const button = $("#publish");
     button.disabled = true; button.textContent = "Publishing…";
     let slow;
     try {
-      if (!S.inline && !(await checkHostedFile(payload))) return;
+      if (!S.webGame && !S.inline && !(await checkHostedFile(payload))) return;
       // merge:true keeps old fields, so remove the storage field not in use
-      const data = {...payload, updatedAt:F.serverTimestamp(), ...(S.thumbnail === null ? {thumbnail:F.deleteField()} : {}), edits:F.deleteField(), [S.inline ? "editsUrl" : "config"]: F.deleteField()};
+      const data = {...payload, updatedAt:F.serverTimestamp(), ...(S.thumbnail === null ? {thumbnail:F.deleteField()} : {}), edits:F.deleteField(), [S.inline || S.webGame ? "editsUrl" : "config"]: F.deleteField()};
+      if (!S.webGame && data.config) data.config = {...data.config, webGame:F.deleteField()};   // it may have been a coded game before
       slow = setTimeout(() => toast("Still waiting for Firestore. Check your connection.","warn"), 12000);
       const id = target?.id || payload.slug;
-      await F.setDoc(F.doc(db, "serverGames", id), data, {merge:true});
+      // a coded game replaces the whole old map, instead of being merged into it
+      await F.setDoc(F.doc(db, "serverGames", id), data, S.webGame ? {mergeFields:Object.keys(data)} : {merge:true});
       toast(target ? `Updated serverGames/${id}!` : `Published to serverGames/${id}!`);
       editing = {id, slug:payload.slug, hidden:payload.isPublished === false};
     } catch (err) {
