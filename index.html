@@ -64,7 +64,9 @@ details.fold[open]>summary::after,details.sec[open]>summary::after{content:"−"
 .fold>div,.sec>div{padding:2px 10px 10px}
 .sec h3{font-size:13px;margin:14px 0 8px;border-top:1px solid var(--line);padding-top:12px}
 .sec h3:first-child{margin-top:0;border:0;padding:0}
-#webSec.on>summary::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
+#script{width:100%;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow-wrap:normal;tab-size:2;resize:vertical}
+#scriptNote.bad{color:var(--bad)}
+#scriptSec.on>summary::before,#webSec.on>summary::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
 #webTry{width:min(900px,96vw);height:min(620px,90vh);padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
 #webTry[open]{display:flex;flex-direction:column}
 #webTry::backdrop{background:#000a}
@@ -249,6 +251,40 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <div class="row"><button id="thumbPick">Upload image</button><button id="thumbRemove">Remove</button></div>
     <input type="file" id="thumbFile" accept="image/*" hidden>
     <p class="note" id="thumbNote"></p>
+    </div></details>
+    <details class="sec" id="scriptSec"><summary>Game script</summary><div>
+    <p class="note">Your own rules in JavaScript, running on top of this 3D map. These need the updated app.</p>
+    <textarea id="script" rows="14" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Game script" placeholder="game.on('start', () =&gt; game.say('Hello!'))"></textarea>
+    <p class="note" id="scriptNote" role="status"></p>
+    <div class="row"><button type="button" id="scriptExample">Add an example</button><button type="button" id="scriptPick">Upload .js file</button></div>
+    <input type="file" id="scriptFile" accept=".js,text/javascript" hidden>
+    <details><summary>What a script can do</summary>
+    <p class="note">Positions are block positions as shown on the map: x, layer y, z. Use block and mob ids from this studio, such as "gold".</p>
+    <pre>game.on('start', () =&gt; {})
+game.on('step', e =&gt; {})   // e.x e.y e.z e.block
+game.on('kill', e =&gt; {})   // e.mob
+game.on('tick', p =&gt; {})   // 5 times a second
+game.after(5, () =&gt; {})    // once, in 5 seconds
+game.every(10, () =&gt; {})
+
+game.say(text, seconds)
+game.setBlock(x, y, z, id)  // 'air' removes
+game.fill(x1,y1,z1, x2,y2,z2, id)
+game.blockAt(x, y, z)
+game.find(id)        // [{x, y, z}, ...]
+game.spawnMob(mobId, x, y, z)
+game.clearMobs()
+game.teleport(x, y, z)
+game.setRespawn(x, y, z)
+game.addScore(points)
+game.win()
+game.lose()
+
+game.player          // {x, y, z}
+game.time            // seconds played
+game.mobCount</pre>
+    </details>
+    <p class="note">In multiplayer, each player runs their own copy of the script. A loop that never ends will freeze the game.</p>
     </div></details>
     <details class="sec" id="webSec"><summary>Coded game</summary><div>
     <p class="note">Publish your own HTML game instead of a block map. These need the updated app.</p>
@@ -521,7 +557,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const blank = () => ({
   title:"New Game", slug:"new-game", genre:"obby", inline:true,
   mode:"parkour", voidWorld:true, skyColor:"#5ec2ff", allowBuilding:false,
-  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, billboards:[], webGame:null, portals:[], darkness:0, keys:[], chaseHome:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
+  maxMobs:0, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", gunRifle:false, gunShotgun:false, gunMarksman:false, respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:false, movie:"", screen:null, billboards:[], script:"", webGame:null, portals:[], darkness:0, keys:[], chaseHome:null, idle:false, chase:false, chaseSpeed:3, chaseDelay:5, gravity:22, jump:8, killY:5, spawn:{x:0,y:22,z:0},
   blocks:[], mobs:[], mobSpawns:[], thumbnail:""
 });
 let S = blank();
@@ -556,6 +592,7 @@ const loadout = () => [["rifle",S.gunRifle],["shotgun",S.gunShotgun],["marksman"
 const cinema = () => S.cinema ? {url:S.movie, ...(S.screen ? {screen:{...S.screen}} : {})} : null;
 const billboards = () => (S.billboards || []).map(b => ({...b}));
 const WEB_MAX = 750000;
+const SCRIPT_MAX = 60000;
 const cleanWeb = w => typeof w?.html === "string" && w.html ? {html:w.html} : /^https:\/\//i.test(w?.url || "") ? {url:String(w.url)} : null;
 const portals = () => (S.portals || []).map(p => ({...p, ...(p.sign ? {sign:{...p.sign}} : {})}));
 function mapJson(){
@@ -567,7 +604,7 @@ function mapJson(){
     chaser:S.chase ? {speed:S.chaseSpeed, delay:S.chaseDelay, ...(S.chaseHome ? {home:{...S.chaseHome}} : {})} : null,
     darkness:S.darkness > 0 ? S.darkness : "off", keys:(S.keys || []).map(k => ({...k})),
     loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups, kit:S.kit, cinema:cinema(), billboards:billboards(), portals:portals(), idle:S.idle,
-    blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, edits:edits(), ...(S.webGame ? {webGame:S.webGame} : {})
+    blocks:S.blocks, mobs:S.mobs, mobSpawns:S.mobSpawns, script:S.script, edits:edits(), ...(S.webGame ? {webGame:S.webGame} : {})
   };
 }
 function firestoreDoc(){
@@ -584,7 +621,7 @@ function firestoreDoc(){
     darkness:S.darkness > 0 ? S.darkness : "off", keys:(S.keys || []).map(k => ({...k})),
     spawnPoint:{...S.spawn}, blocks:S.blocks.map(b => ({...b})), mobs:S.mobs.map(m => ({...m})), mobSpawns:S.mobSpawns.map(m => ({...m})),
     loadout:loadout(), respawnMobs:S.respawnMobs, hunt:S.hunt, pickups:S.pickups.map(k => ({...k})), kit:cleanKit(S.kit), cinema:cinema(), billboards:billboards(), portals:portals(), idle:S.idle,
-    edits:edits()
+    script:S.script, edits:edits()
   };
   else d.editsUrl = `${SITE}/maps/${S.slug}.json`;
   return d;
@@ -618,6 +655,7 @@ function load(data, fallbackSlug){
   n.billboards = (Array.isArray(c.billboards) ? c.billboards : []).slice(0, 8).map((b,i) => ({
     name:String(b?.name || "Billboard " + (i+1)), url:String(b?.url || ""), x:num(b?.x,0), y:num(b?.y,15), z:num(b?.z,0), w:num(b?.w,8), h:num(b?.h,4.5), face:num(b?.face,0)}));
   n.webGame = cleanWeb(c.webGame);
+  n.script = typeof c.script === "string" ? c.script.slice(0, SCRIPT_MAX) : "";
   n.portals = (Array.isArray(c.portals) ? c.portals : []).slice(0, 6).filter(p => p && typeof p === "object").map(p => ({...p, to:String(p.to || "")}));
   n.darkness = num(c.darkness, 0);
   n.keys = (Array.isArray(c.keys) ? c.keys : []).slice(0, 12).map(k => ({x:num(k?.x,0), y:num(k?.y,0), z:num(k?.z,0)}));
@@ -1298,7 +1336,7 @@ function syncForm(){
   BOOL.forEach(k => $("#"+k).checked = S[k]);
   for (const a of ["x","y","z"]) $("#s"+a).value = S.spawn[a];
   $("#layer").value = layer;
-  storeNote(); showWeb(); showThumb(); showPickups(); showKit(); showMovie(); showBoards(); showEditing();
+  storeNote(); showScript(); showWeb(); showThumb(); showPickups(); showKit(); showMovie(); showBoards(); showEditing();
 }
 function showMovie(){
   const own = S.movie.startsWith("data:");
@@ -1407,6 +1445,50 @@ for (const a of ["x","y","z"]) $("#s"+a).addEventListener("change", e => { S.spa
 
 /* ---------- mobs and thumbnail ---------- */
 $("#newMob").onclick = () => { location.hash = "mobs"; showPage(); $("#mName").value = ""; setParts([]); $("#mName").focus(); };
+// Returns what is wrong with the script's spelling, or "". It is only read here, never run.
+function scriptProblem(){
+  try { new Function(S.script); return ""; } catch (e) { return e instanceof SyntaxError ? e.message : ""; }
+}
+function checkScript(){
+  const bad = S.script.trim() && scriptProblem();
+  $("#scriptSec").classList.toggle("on", !!S.script.trim());
+  $("#scriptNote").classList.toggle("bad", !!bad);
+  $("#scriptNote").textContent = !S.script.trim() ? "No script. The game follows the settings above."
+    : bad ? `This will not run: ${bad}` : "The script reads correctly. Publish, then play it to try it.";
+}
+function showScript(){ $("#script").value = S.script; checkScript(); }
+$("#script").oninput = e => { S.script = e.target.value.slice(0, SCRIPT_MAX); checkScript(); save(); };
+$("#script").onkeydown = e => {   // Tab indents; Esc then Tab leaves the box
+  if (e.key === "Escape") { e.target.dataset.leave = "1"; return; }
+  if (e.key !== "Tab" || e.shiftKey || e.target.dataset.leave) { delete e.target.dataset.leave; return; }
+  e.preventDefault(); e.target.setRangeText("  ", e.target.selectionStart, e.target.selectionEnd, "end");
+  e.target.dispatchEvent(new Event("input"));
+};
+$("#scriptPick").onclick = () => $("#scriptFile").click();
+$("#scriptFile").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  if (file.size > SCRIPT_MAX) return toast("That script is over 60 KB.","err");
+  if (S.script.trim() && !confirm("Replace the script in the box with this file?")) return;
+  S.script = await file.text(); showScript(); save();
+};
+$("#scriptExample").onclick = () => {
+  if (S.script.trim() && !confirm("Replace your script with the example?")) return;
+  S.script = `// Step on a gold block to build a bridge ahead of you.
+game.on('start', () => game.say('Find the gold block.', 4));
+
+let built = false;
+game.on('step', e => {
+  if (e.block !== 'gold' || built) return;
+  built = true;
+  game.fill(e.x - 1, e.y, e.z - 8, e.x + 1, e.y, e.z - 1, 'timber');
+  game.addScore(100);
+  game.say('A bridge appeared!');
+});
+`;
+  showScript(); save();
+};
+
 function showWeb(){
   const w = S.webGame;
   $("#webSec").classList.toggle("on", !!w);
@@ -1518,7 +1600,7 @@ function showEditing(){
     ? `Editing serverGames/${editing.id}${editing.hidden ? " (hidden from players)" : ""}. Publishing updates it. A new slug makes a copy instead.`
     : "Press Edit on a game to change it.";
 }
-const discardOk = () => !(cells.size || S.webGame?.html) || confirm("Replace the map in the editor? Unexported block changes will be lost.");
+const discardOk = () => !(cells.size || S.webGame?.html || S.script) || confirm("Replace the map in the editor? Unexported block changes will be lost.");
 $("#new").onclick = () => { if (discardOk()){ editing = null; load({}, "new-game"); } };
 $$("[data-load]").forEach(b => b.onclick = async () => {
   if (!discardOk()) return;
@@ -1626,10 +1708,10 @@ async function checkHostedFile(doc){
   if (!res.ok) return confirm(`${doc.editsUrl} returned HTTP ${res.status}. The game would have no blocks to load. Publish anyway?`);
   const norm = list => JSON.stringify((list || []).map(e => `${e.x},${e.y},${e.z},${e.b}`).sort());
   let same = false;
-  const keys = ["portals","darkness","keys","billboards","cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
+  const keys = ["script","portals","darkness","keys","billboards","cinema","kit","idle","loadout","respawnMobs","hunt","pickups","mobs","mobSpawns","blocks","chaser","winCondition","timeLimit","winTarget","goalBlock","mode","voidWorld","skyColor","spawnPoint","killY","allowBuilding","maxMobs","gravity","jump"];
   try {
     const hosted = await res.json(), local = mapJson();
-    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, billboards:[], darkness:"off", keys:[], portals:[], idle:false}[k] ?? null)) === JSON.stringify(local[k]));
+    same = norm(hosted.edits) === norm(local.edits) && keys.every(k => JSON.stringify(hosted[k] ?? ({gravity:22, winCondition:"none", timeLimit:0, winTarget:10, goalBlock:"gold", blocks:[], mobs:[], mobSpawns:[], loadout:[], respawnMobs:false, hunt:false, pickups:[], kit:{weapons:[],items:[],blocks:[]}, cinema:null, billboards:[], darkness:"off", keys:[], portals:[], idle:false, script:""}[k] ?? null)) === JSON.stringify(local[k]));
   } catch {}
   return same || confirm(`The hosted ${S.slug}.json differs from your editor. The game will load the hosted file, not your changes. Publish anyway?`);
 }
@@ -1730,6 +1812,8 @@ try {
       return toast(`Place at least one ${blockOf(S.goalBlock)?.name || S.goalBlock} block for players to reach.`,"err");
     if (!S.webGame && S.winCondition === "defeat-mobs" && !S.maxMobs && S.mobSpawns.length < S.winTarget && !(S.respawnMobs && S.mobSpawns.length))
       return toast(`Place at least ${S.winTarget} mobs, or lower "Mobs to defeat".`,"err");
+    if (!S.webGame && S.script.trim() && scriptProblem()) return toast("Fix the game script first: " + scriptProblem(),"err");
+    if (!S.webGame && S.script.trim() && !S.inline && !confirm("The script is only sent if it is in your hosted map file too. Publish anyway?")) return;
     const payload = firestoreDoc();
     const target = editing && editing.slug === payload.slug ? editing : null;
     if (target?.hidden) payload.isPublished = false; // updating a hidden game keeps it hidden
