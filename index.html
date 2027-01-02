@@ -175,6 +175,7 @@ canvas#bPaint{width:min(320px,100%);height:auto;aspect-ratio:1;cursor:crosshair;
     <button data-load="coin-factory">Coin Factory</button>
     <button data-load="cinema">Cinema</button>
     <button data-load="times-square">Times Square</button>
+    <button data-load="rooftop-run">Rooftop Run</button>
     <button data-load="haunted-asylum">Haunted Asylum</button>
     <button data-load="lava-escape">Lava Escape</button>
     <button data-load="zombie-siege">Zombie Siege</button>
@@ -1374,7 +1375,7 @@ async function pictureUrl(file, width, height, limit){
   return url;
 }
 let boardPick = 0;
-$("#cinemaDoor").onchange = e => { const to = slugify(e.target.value.trim()); e.target.value = e.target.value.trim() ? to : ""; (S.portals || []).forEach(p => p.to = e.target.value); save(); };
+$("#cinemaDoor").onchange = e => { const to = slugify(e.target.value.trim()); e.target.value = e.target.value.trim() ? to : ""; if (S.portals?.[0]) S.portals[0].to = e.target.value; save(); };
 function showBoards(){
   $("#doorRow").hidden = !(S.portals || []).length;
   $("#cinemaDoor").value = S.portals?.[0]?.to || "";
